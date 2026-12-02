@@ -901,17 +901,23 @@ function renderDispCongView() {
     const html = Object.entries(groups).sort((a,b) => a[0].localeCompare(b[0])).map(([cong, speakers]) => {
         const contact = contactsMap[normalizeStr(cong)] || { encargado: '—', telefono: '—', horario: '—' };
         const speakersHtml = speakers.map(s => {
+            const outs = getAssignmentsFor(s.nombre).filter(a => normalizeStr(a.origen) === normalizeStr(cong));
+            // La columna H de la hoja nunca se actualiza a "asignado"; el estado real de
+            // cada mes se deduce de las asignaciones (columnas I/J/L).
+            const mesesAsignados = new Set(outs.map(a => normalizeStr(a.mes)));
             const monthBadges = MESES.map(mes => {
                 const val = (s.disponibilidad[mes] || '').toLowerCase();
+                const asignado = mesesAsignados.has(normalizeStr(mes));
                 let cls = 'vacio', label = '—';
-                if (val === 'disponible') { cls = 'disponible'; label = '✓'; totalDisp++; }
+                if (asignado) { cls = 'asignado'; label = 'A'; }
+                else if (val === 'disponible') { cls = 'disponible'; label = '✓'; totalDisp++; }
                 else if (val === 'asignado') { cls = 'asignado'; label = 'A'; }
                 const short = mes.substring(0,3);
-                return `<span class="month-dot ${cls}" title="${mes}: ${val || 'sin registro'}" style="display:inline-flex;">${short}</span>`;
+                const titulo = asignado ? `${mes}: asignado` : `${mes}: ${val || 'sin registro'}`;
+                return `<span class="month-dot ${cls}" title="${titulo}" style="display:inline-flex;">${short}</span>`;
             }).join(' ');
 
             const temas = (s.temas || []).length ? s.temas.join(', ') : '—';
-            const outs = getAssignmentsFor(s.nombre).filter(a => normalizeStr(a.origen) === normalizeStr(cong));
             const lastOut = outs.length ? outs.sort((a,b) => parseStringToDate(b.fecha) - parseStringToDate(a.fecha))[0] : null;
 
             return `<div class="disp-speaker-card">
