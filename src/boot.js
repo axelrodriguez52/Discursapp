@@ -72,6 +72,16 @@ export function boot() {
 
   document.getElementById('month-table-body').addEventListener('click', e => { const row = e.target.closest('[data-nombre]'); if (row) openModal(row.dataset.nombre, row.dataset.cong); });
 
+  // Estado inicial "bloqueado" de los botones de registro/nube.
+  // IMPORTANTE: no se marca disabled en el JSX porque React descarta el onClick
+  // mientras props.disabled===true (aunque el DOM este habilitado), lo que dejaba
+  // muerto el boton "Registrar en Google Sheets". El DOM se gestiona desde aqui
+  // y luego lo controlan checkRegistroReady()/google.js.
+  ['btn-registrar', 'btn-add-preselect', 'btn-google-login', 'btn-google-login-mob'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.disabled = true;
+  });
+
   if (IS_NETWORK_MODE) console.log('[Red] Modo red activado para:', location.hostname);
 
   // Cerrar menú al hacer clic fuera
