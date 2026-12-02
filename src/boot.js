@@ -77,7 +77,7 @@ export function boot() {
   // mientras props.disabled===true (aunque el DOM este habilitado), lo que dejaba
   // muerto el boton "Registrar en Google Sheets". El DOM se gestiona desde aqui
   // y luego lo controlan checkRegistroReady()/google.js.
-  ['btn-registrar', 'btn-add-preselect', 'btn-google-login', 'btn-google-login-mob'].forEach(id => {
+  ['btn-registrar', 'btn-add-preselect', 'btn-google-login', 'btn-google-login-mob', 'btn-preselect-register', 'bsq-bulk-block-btn'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.disabled = true;
   });
