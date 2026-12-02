@@ -31,11 +31,18 @@ if (!fs.existsSync(path.join(ROOT, 'index.html'))) {
 }
 
 const server = http.createServer((req, res) => {
-  const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+  let urlPath;
+  try {
+    urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+  } catch (e) {
+    res.writeHead(400);
+    return res.end('Bad Request');
+  }
   let filePath = path.normalize(path.join(ROOT, urlPath));
 
-  // evitar salir de la carpeta out/
-  if (!filePath.startsWith(ROOT)) {
+  // evitar salir de la carpeta out/ (ruta relativa, no comparacion de prefijos)
+  const rel = path.relative(ROOT, filePath);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
     res.writeHead(403);
     return res.end('Forbidden');
   }

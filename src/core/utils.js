@@ -177,7 +177,11 @@ function parseStringToDate(s) {
 
 function escHtml(s) { if(s==null) return '—'; return s.toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 
-function escJs(s) { if(s==null) return ''; return s.toString().replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/"/g,'\\"').replace(/`/g,'\\`').replace(/\$/g,'\\$').replace(/\n/g,'\\n').replace(/\r/g,'\\r').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029'); }
+// Escapa una cadena para incrustarla en un atributo HTML de evento (onclick, ...).
+// El '&' se escapa primero porque el navegador decodifica entidades HTML dentro del
+// atributo ANTES de evaluar el JS: sin esto, un valor como "&#39;);codigo//" rompe
+// la cadena y ejecuta codigo (XSS almacenado desde Google Sheets).
+function escJs(s) { if(s==null) return ''; return s.toString().replace(/&/g,'&amp;').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/"/g,'\\"').replace(/`/g,'\\`').replace(/\$/g,'\\$').replace(/\n/g,'\\n').replace(/\r/g,'\\r').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029'); }
 
 // ══════════════════════════════════════════════════════════════
 //  MEJORAS v2 — Debounce · Sort · CSV · Undo · Progreso

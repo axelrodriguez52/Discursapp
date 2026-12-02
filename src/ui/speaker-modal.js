@@ -75,7 +75,7 @@ function buildSpeakerModalHTML(s, cong, backButton) {
             let cls = 'vacio';
             if (val === 'disponible') cls = 'disponible';
             else if (val === 'asignado') cls = 'asignado';
-            return `<span class="month-dot ${cls}" title="${mes}: ${val || 'sin registro'}" style="display:inline-flex;">${mes.substring(0,3)}</span>`;
+            return `<span class="month-dot ${cls}" title="${escHtml(mes + ': ' + (val || 'sin registro'))}" style="display:inline-flex;">${mes.substring(0,3)}</span>`;
         }).join('')}</div></div>
     `;
 }

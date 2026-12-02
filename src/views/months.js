@@ -83,7 +83,7 @@ function renderRegTemas(sp) {
             : (isBlockedAnywhere && binfo?.fromMonth
                 ? `✓ Disponible en ${mesSel} (bloqueado desde ${binfo.fromMonth})`
                 : `#${t}${themesMap[t] ? ' — ' + themesMap[t].substring(0,40) + (themesMap[t].length > 40 ? '…' : '') : ''}`);
-        return `<button class="reg-tema-btn ${bl ? 'blocked' : ''}" data-tema="${escHtml(t)}" onclick="${bl ? '' : `selectRegTema('${escHtml(t)}')`}" title="${escHtml(tooltipBlocked)}">#${t}${bl ? ' 🔴' : (isBlockedAnywhere ? ' ⚠️' : '')}</button>`;
+        return `<button class="reg-tema-btn ${bl ? 'blocked' : ''}" data-tema="${escHtml(t)}" onclick="${bl ? '' : `selectRegTema('${escJs(t)}')`}" title="${escHtml(tooltipBlocked)}">#${t}${bl ? ' 🔴' : (isBlockedAnywhere ? ' ⚠️' : '')}</button>`;
     }).join('');
 }
 
@@ -914,7 +914,7 @@ function renderDispCongView() {
                 else if (val === 'asignado') { cls = 'asignado'; label = 'A'; }
                 const short = mes.substring(0,3);
                 const titulo = asignado ? `${mes}: asignado` : `${mes}: ${val || 'sin registro'}`;
-                return `<span class="month-dot ${cls}" title="${titulo}" style="display:inline-flex;">${short}</span>`;
+                return `<span class="month-dot ${cls}" title="${escHtml(titulo)}" style="display:inline-flex;">${short}</span>`;
             }).join(' ');
 
             const temas = (s.temas || []).length ? s.temas.join(', ') : '—';

@@ -183,10 +183,10 @@ function printMonthView() {
         const estadoBadge = tieneAsig
             ? `<span style="color:#856404;font-weight:700;">Asignado</span>`
             : `<span style="color:#155724;font-weight:700;">Libre</span>`;
-        const temas = (s.temas || []).length ? s.temas.map(n => `<b>#${n}</b> ${themesMap[n] || ''}`).join(', ') : '—';
+        const temas = (s.temas || []).length ? s.temas.map(n => `<b>#${escHtml(n)}</b> ${escHtml(themesMap[n] || '')}`).join(', ') : '—';
         const outs = getAssignmentsFor(s.nombre);
         const outsThisMonth = outs.filter(a => a.fecha.toLowerCase().includes(mesPrefix));
-        const outDetail = outsThisMonth.length ? outsThisMonth.map(a => `${a.fecha} → ${a.destino}`).join(', ') : '—';
+        const outDetail = outsThisMonth.length ? outsThisMonth.map(a => `${escHtml(a.fecha)} → ${escHtml(a.destino)}`).join(', ') : '—';
         return `<tr>
             <td style="padding:8px 10px;font-weight:600;font-size:11px;border:1px solid #ccc;">${escHtml(s.nombre)}</td>
             <td style="padding:8px 10px;font-size:10px;border:1px solid #ccc;color:#555;">${escHtml(s.rol || '—')}</td>

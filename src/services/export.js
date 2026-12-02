@@ -23,7 +23,8 @@ function exportarBosquejosBloqueados() {
             return [`#${n}`, title, desde, info.reason || '', speakerCount];
         });
 
-    const escape = v => `"${(v||'').toString().replace(/"/g,'""')}"`;
+    // Neutraliza formulas (=, +, -, @) al abrir el CSV en Excel/LibreOffice.
+    const escape = v => { let s = (v||'').toString(); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g,'""')}"`; };
     const csv = [headers, ...rows].map(r => r.map(escape).join(',')).join('\r\n');
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -131,7 +132,8 @@ function exportarHistorialMatriz() {
         a.hora || ''
     ]);
 
-    const escape = v => `"${(v||'').toString().replace(/"/g,'""')}"`;
+    // Neutraliza formulas (=, +, -, @) al abrir el CSV en Excel/LibreOffice.
+    const escape = v => { let s = (v||'').toString(); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g,'""')}"`; };
     const csv = [headers, ...rows].map(r => r.map(escape).join(',')).join('\r\n');
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -260,7 +262,8 @@ function exportarInvitadosCSV() {
         [...d.temas].sort((a,b)=>parseInt(a)-parseInt(b)).map(n => '#' + n).join(' '),
         d.fechas.join('; ')
     ]);
-    const escape = v => `"${(v||'').toString().replace(/"/g,'""')}"`;
+    // Neutraliza formulas (=, +, -, @) al abrir el CSV en Excel/LibreOffice.
+    const escape = v => { let s = (v||'').toString(); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g,'""')}"`; };
     const csv = [headers, ...rows].map(r => r.map(escape).join(',')).join('\r\n');
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -359,7 +362,8 @@ function exportarCSV(vista) {
 
     if (!rows.length) { mostrarToast('Sin datos para exportar.', 'error'); return; }
 
-    const escape = v => `"${(v||'').toString().replace(/"/g,'""')}"`;
+    // Neutraliza formulas (=, +, -, @) al abrir el CSV en Excel/LibreOffice.
+    const escape = v => { let s = (v||'').toString(); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g,'""')}"`; };
     const csv = [headers, ...rows].map(r => r.map(escape).join(',')).join('\r\n');
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
