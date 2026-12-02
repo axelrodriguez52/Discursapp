@@ -113,6 +113,10 @@ function cargarAsignacionesLocal() {
 
 // Sincronizar allAssignments con localStorage cuando se cargan de Sheets
 function sincronizarAsignacionesLocal() {
+    // Durante una sincronización con Sheets la lista se vacía a propósito: no
+    // restaurar la caché aquí o las asignaciones locales se mezclarían con las
+    // de la hoja (duplicados y filas ya borradas que reaparecen).
+    if (typeof window !== 'undefined' && window._isSyncing) return;
     if (allAssignments && allAssignments.length > 0) {
         guardarAsignacionesLocal(allAssignments);
     } else {
