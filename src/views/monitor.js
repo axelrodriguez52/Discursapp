@@ -52,6 +52,7 @@ function monitorOnEnter() {
 
 function monitorOnLeave() {
   if (typeof monitorStopPolling === 'function') monitorStopPolling();
+  monitorState.hover = '';
 }
 
 // ── Estado de la barra superior ───────────────────────────────────
@@ -339,6 +340,160 @@ function monitorAsignacionesGrafo() {
     }));
 }
 
+// ── Grafo de conexiones (estilo red neuronal / Obsidian) ─────────
+// Posiciones estables por congregación (misma semilla → mismo sitio)
+function monitorHashNombre(s) {
+  let h = 2166136261;
+  const t = String(s || '');
+  for (let i = 0; i < t.length; i++) {
+    h ^= t.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) / 4294967295;
+}
+
+function monitorRadioNodo(gradoTotal) {
+  return 7 + Math.min(16, Math.log2(gradoTotal + 1) * 5.2);
+}
+
+// Simulación de fuerzas determinista. Se guarda el resultado para que el
+// mapa no "salte" en cada lectura de la hoja.
+function monitorCalcularLayout(congs, grupos, firma) {
+  const W = 1040, H = 680, cx = W / 2, cy = H / 2;
+  const prev = monitorState.layout;
+  const n = congs.length;
+
+  const pos = {};
+  const vel = {};
+  const grado = {};
+  congs.forEach(c => { grado[c] = 0; });
+
+  const links = [];
+  grupos.forEach(g => {
+    const w = g.items.length;
+    grado[g.origen] += w;
+    grado[g.destino] += w;
+    links.push({ s: g.origen, t: g.destino, w });
+  });
+
+  const radio = {};
+  congs.forEach(c => { radio[c] = monitorRadioNodo(grado[c]); });
+
+  const nuevos = new Set();
+  congs.forEach((c, i) => {
+    if (prev && prev.pos && prev.pos[c]) {
+      // Se conserva el sitio ya calculado (estable entre lecturas)
+      pos[c] = { x: prev.pos[c].x, y: prev.pos[c].y };
+    } else {
+      nuevos.add(c);
+      // Colocar la congregación nueva junto a sus vecinas ya situadas
+      let sx = 0, sy = 0, k = 0;
+      grupos.forEach(g => {
+        if (g.origen === c && pos[g.destino]) { sx += pos[g.destino].x; sy += pos[g.destino].y; k++; }
+        else if (g.destino === c && pos[g.origen]) { sx += pos[g.origen].x; sy += pos[g.origen].y; k++; }
+      });
+      if (k) {
+        const h1 = monitorHashNombre(c), h2 = monitorHashNombre(c + '#');
+        pos[c] = { x: sx / k + (h1 - 0.5) * 74, y: sy / k + (h2 - 0.5) * 74 };
+      } else if (n === 1) {
+        pos[c] = { x: cx, y: cy };
+      } else {
+        // Espiral áurea + ruido estable por nombre
+        const h = monitorHashNombre(c);
+        const ang = i * 2.399963229728653 + h * Math.PI * 2;
+        const rad = 90 + Math.sqrt((i + 0.5) / n) * 220;
+        pos[c] = { x: cx + Math.cos(ang) * rad, y: cy + Math.sin(ang) * rad };
+      }
+    }
+    vel[c] = { x: 0, y: 0 };
+  });
+
+  // Las congregaciones ya situadas se quedan quietas: solo se acomodan las
+  // nuevas, así el mapa no cambia de golpe con cada asignación.
+  const fijo = c => !nuevos.has(c) && !!(prev && prev.pos && prev.pos[c]);
+  const iter = !prev ? 420 : (nuevos.size ? 140 : 0);
+
+  if (iter) {
+    for (let it = 0; it < iter; it++) {
+      const frio = 1 - (it / iter) * 0.72;
+
+      // Repulsión entre todos los nodos (como carga eléctrica)
+      for (let i = 0; i < n; i++) {
+        const a = congs[i], pa = pos[a];
+        for (let j = i + 1; j < n; j++) {
+          const b = congs[j], pb = pos[b];
+          const dx = pb.x - pa.x, dy = pb.y - pa.y;
+          const d = Math.hypot(dx, dy) || 1;
+          const rep = (7000 * frio) / (d * d);
+          const fx = (dx / d) * rep, fy = (dy / d) * rep;
+          vel[a].x -= fx; vel[a].y -= fy;
+          vel[b].x += fx; vel[b].y += fy;
+
+          // Colisión suave para que los círculos no se pisen
+          const minD = radio[a] + radio[b] + 50;
+          if (d < minD) {
+            const emp = (minD - d) * 0.085 * frio;
+            const ex = (dx / d) * emp, ey = (dy / d) * emp;
+            vel[a].x -= ex; vel[a].y -= ey;
+            vel[b].x += ex; vel[b].y += ey;
+          }
+        }
+      }
+
+      // Muelles: cada hilo atrae a sus congregaciones
+      links.forEach(l => {
+        const pa = pos[l.s], pb = pos[l.t];
+        const dx = pb.x - pa.x, dy = pb.y - pa.y;
+        const d = Math.hypot(dx, dy) || 1;
+        const objetivo = 132 + Math.min(110, Math.log2(l.w + 1) * 34);
+        const f = (d - objetivo) * 0.010 * frio * (1 + Math.log2(l.w + 1) * 0.25);
+        const fx = (dx / d) * f, fy = (dy / d) * f;
+        vel[l.s].x += fx; vel[l.s].y += fy;
+        vel[l.t].x -= fx; vel[l.t].y -= fy;
+      });
+
+      // Gravedad central + amortiguación + límites
+      congs.forEach(c => {
+        const v = vel[c];
+        if (fijo(c)) { v.x = 0; v.y = 0; return; }
+        const p = pos[c];
+        v.x += (cx - p.x) * 0.008 * frio;
+        v.y += (cy - p.y) * 0.008 * frio;
+        v.x *= 0.80; v.y *= 0.80;
+        p.x += Math.max(-26, Math.min(26, v.x));
+        p.y += Math.max(-26, Math.min(26, v.y));
+        p.x = Math.max(60, Math.min(W - 60, p.x));
+        p.y = Math.max(50, Math.min(H - 50, p.y));
+      });
+    }
+  }
+
+  // Encajar la red en todo el lienzo sin deformarla (solo la primera vez)
+  if (!prev) {
+    if (n > 1) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      congs.forEach(c => {
+        minX = Math.min(minX, pos[c].x); maxX = Math.max(maxX, pos[c].x);
+        minY = Math.min(minY, pos[c].y); maxY = Math.max(maxY, pos[c].y);
+      });
+      const bw = Math.max(1, maxX - minX), bh = Math.max(1, maxY - minY);
+      const padX = 96, padY = 82;
+      const esc = Math.max(0.55, Math.min(2.1, Math.min((W - padX * 2) / bw, (H - padY * 2) / bh)));
+      const offX = (W - bw * esc) / 2 - minX * esc;
+      const offY = (H - bh * esc) / 2 - minY * esc;
+      congs.forEach(c => {
+        pos[c].x = pos[c].x * esc + offX;
+        pos[c].y = pos[c].y * esc + offY;
+      });
+    } else if (n === 1) {
+      pos[congs[0]] = { x: cx, y: cy };
+    }
+  }
+
+  monitorState.layout = { firma, congs: congs.join('|'), pos };
+  return { pos, radio, grado };
+}
+
 function monitorRenderGrafo() {
   const layer = document.getElementById('monitor-graph-layer');
   const empty = document.getElementById('monitor-graph-empty');
@@ -352,6 +507,7 @@ function monitorRenderGrafo() {
   if (!congsSet.size) {
     layer.innerHTML = '';
     if (empty) empty.style.display = 'flex';
+    monitorState.layout = null;
     monitorRenderDetalleNodo();
     return;
   }
@@ -361,119 +517,115 @@ function monitorRenderGrafo() {
   const ahora = Date.now();
   const esActiva = c => (monitorState.activity[c] || 0) > ahora - 10 * 60000;
   const sel = monitorState.selected || '';
-
-  // Grados
-  const grado = {};
-  congs.forEach(c => { grado[c] = { out: 0, in: 0 }; });
-  asigs.forEach(a => {
-    if (grado[a.origen]) grado[a.origen].out++;
-    if (grado[a.destino]) grado[a.destino].in++;
-  });
-
-  // Posiciones en círculo
-  const W = 1040, H = 680, cx = W / 2, cy = H / 2;
-  const N = congs.length;
-  const R = N <= 1 ? 0 : Math.min(W, H) / 2 - (N > 16 ? 70 : 96);
-  const pos = {};
-  if (N === 1) {
-    pos[congs[0]] = { x: cx, y: cy };
-  } else {
-    congs.forEach((c, i) => {
-      const ang = -Math.PI / 2 + i * (2 * Math.PI / N);
-      pos[c] = { x: cx + Math.cos(ang) * R, y: cy + Math.sin(ang) * R };
-    });
-  }
+  const hover = monitorState.hover || '';
+  const foco = hover || sel;
 
   // Agrupar hilos origen → destino
   const grupos = new Map();
   asigs.forEach(a => {
-    if (!pos[a.origen] || !pos[a.destino] || a.origen === a.destino) return;
+    if (!a.origen || !a.destino || a.origen === a.destino) return;
     const k = a.origen + '\u0000' + a.destino;
     if (!grupos.has(k)) grupos.set(k, { origen: a.origen, destino: a.destino, items: [] });
     grupos.get(k).items.push(a);
   });
 
-  // Vecinos del nodo seleccionado (para atenuar el resto)
-  const vecinos = new Set();
-  if (sel) {
-    grupos.forEach(g => {
-      if (g.origen === sel) vecinos.add(g.destino);
-      if (g.destino === sel) vecinos.add(g.origen);
-    });
-  }
+  // Firma: nodos + peso de cada hilo (solo recalcula si cambia de verdad)
+  const firma = congs.join('|') + '::' + Array.from(grupos.values())
+    .map(g => g.origen + '>' + g.destino + ':' + g.items.length)
+    .sort().join(',');
 
+  const { pos, radio } = monitorCalcularLayout(congs, grupos, firma);
+
+  // Salidas/entradas por congregación (para el globo de información)
+  const grados = {};
+  congs.forEach(c => { grados[c] = { out: 0, in: 0 }; });
+  asigs.forEach(a => {
+    if (grados[a.origen]) grados[a.origen].out++;
+    if (grados[a.destino]) grados[a.destino].in++;
+  });
+
+  // Vecindad para resaltar el foco
+  const adj = {};
+  congs.forEach(c => { adj[c] = new Set(); });
+  grupos.forEach(g => {
+    if (!adj[g.origen] || !adj[g.destino]) return;
+    adj[g.origen].add(g.destino);
+    adj[g.destino].add(g.origen);
+  });
+  monitorState.adj = adj;
+
+  const vecinos = foco ? adj[foco] : null;
   const recientes = monitorState.events.filter(e => ahora - e.ts < 30000);
   const esReciente = (o, d) => recientes.some(e => e.origen === o && e.destino === d && e.tipo !== 'liberada');
 
-  let svg = '';
+  let svg = `<defs>
+    <filter id="monitor-glow" x="-90%" y="-90%" width="280%" height="280%">
+      <feGaussianBlur stdDeviation="4.5" />
+    </filter>
+  </defs>`;
 
-  // Fondo: anillos concéntricos
-  if (R > 0) {
-    svg += '<g class="monitor-grid-lines" aria-hidden="true">';
-    [1, 2, 3].forEach(i => {
-      svg += `<circle cx="${cx}" cy="${cy}" r="${(R * i / 3).toFixed(1)}" />`;
-    });
-    svg += `<line x1="${cx}" y1="${(cy - R).toFixed(1)}" x2="${cx}" y2="${(cy + R).toFixed(1)}" />`;
-    svg += `<line x1="${(cx - R).toFixed(1)}" y1="${cy}" x2="${(cx + R).toFixed(1)}" y2="${cy}" />`;
-    svg += '</g>';
-  }
-
-  // Hilos
+  // ── Hilos ──
   svg += '<g class="monitor-edges">';
-  grupos.forEach(g => {
-    const p1 = pos[g.origen], p2 = pos[g.destino];
-    const dx = p2.x - p1.x, dy = p2.y - p1.y;
-    const len = Math.hypot(dx, dy) || 1;
-    const ux = dx / len, uy = dy / len;
-    const r1 = 24 + Math.min(10, Math.log2(grado[g.origen].out + 1) * 4);
-    const r2 = 24 + Math.min(10, Math.log2(grado[g.destino].in + 1) * 4);
+  Array.from(grupos.values())
+    .sort((a, b) => a.items.length - b.items.length)
+    .forEach(g => {
+      const p1 = pos[g.origen], p2 = pos[g.destino];
+      if (!p1 || !p2) return;
 
-    const x1 = p1.x + ux * (r1 + 2), y1 = p1.y + uy * (r1 + 2);
-    const x2 = p2.x - ux * (r2 + 9), y2 = p2.y - uy * (r2 + 9);
-    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
-    const curv = 22 + Math.min(46, g.items.length * 6);
-    const cxp = mx + (-uy) * curv, cyp = my + ux * curv;
-    const d = `M${x1.toFixed(1)} ${y1.toFixed(1)} Q${cxp.toFixed(1)} ${cyp.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+      const dx = p2.x - p1.x, dy = p2.y - p1.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len, uy = dy / len;
+      const r1 = radio[g.origen], r2 = radio[g.destino];
 
-    // Punta de flecha orientada al destino
-    const ang = Math.atan2(y2 - cyp, x2 - cxp);
-    const ax = x2 - Math.cos(ang) * 8, ay = y2 - Math.sin(ang) * 8;
-    const a1x = ax + Math.cos(ang + 2.5) * 7, a1y = ay + Math.sin(ang + 2.5) * 7;
-    const a2x = ax + Math.cos(ang - 2.5) * 7, a2y = ay + Math.sin(ang - 2.5) * 7;
+      const x1 = p1.x + ux * (r1 + 3), y1 = p1.y + uy * (r1 + 3);
+      const x2 = p2.x - ux * (r2 + 7), y2 = p2.y - uy * (r2 + 7);
+      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+      const reversa = grupos.has(g.destino + '\u0000' + g.origen);
+      const lado = g.origen < g.destino ? 1 : -1;
+      const curv = (reversa ? 22 : 7) + Math.min(20, g.items.length * 2);
+      const cxp = mx + (-uy) * curv * lado;
+      const cyp = my + ux * curv * lado;
+      const d = `M${x1.toFixed(1)} ${y1.toFixed(1)} Q${cxp.toFixed(1)} ${cyp.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
 
-    const color = monitorColor(g.origen);
-    const grosor = Math.min(6, 1.6 + Math.log2(g.items.length + 1) * 1.7);
-    const atenuado = sel && sel !== g.origen && sel !== g.destino;
-    const caliente = esReciente(g.origen, g.destino);
+      // Punta de flecha discreta sobre la curva
+      const ang = Math.atan2(y2 - cyp, x2 - cxp);
+      const ax = x2 - Math.cos(ang) * 7.5, ay = y2 - Math.sin(ang) * 7.5;
+      const a1x = ax + Math.cos(ang + 2.5) * 5.4, a1y = ay + Math.sin(ang + 2.5) * 5.4;
+      const a2x = ax + Math.cos(ang - 2.5) * 5.4, a2y = ay + Math.sin(ang - 2.5) * 5.4;
 
-    svg += `<g class="monitor-edge-group ${atenuado ? 'is-dim' : ''}">
-      <path class="monitor-edge ${caliente ? 'is-hot' : ''}" d="${d}" stroke="${color}" stroke-width="${grosor.toFixed(2)}" />
-      <path class="monitor-edge-hit" d="${d}" />
-      <polygon class="monitor-arrow" points="${x2.toFixed(1)},${y2.toFixed(1)} ${a1x.toFixed(1)},${a1y.toFixed(1)} ${a2x.toFixed(1)},${a2y.toFixed(1)}" fill="${color}" />
-      <title>${escHtml(g.origen)} → ${escHtml(g.destino)} · ${g.items.length} asignación(es)</title>
-    </g>`;
-  });
+      const color = monitorColor(g.origen);
+      const grosor = Math.min(3.4, 0.9 + Math.log2(g.items.length + 1) * 1.15);
+      const caliente = esReciente(g.origen, g.destino);
+
+      svg += `<g class="monitor-edge-group" data-origen="${escHtml(g.origen)}" data-destino="${escHtml(g.destino)}">
+        <path class="monitor-edge ${caliente ? 'is-hot' : ''}" d="${d}" stroke="${color}" stroke-width="${grosor.toFixed(2)}" />
+        <path class="monitor-edge-hit" d="${d}" />
+        <polygon class="monitor-arrow" points="${x2.toFixed(1)},${y2.toFixed(1)} ${a1x.toFixed(1)},${a1y.toFixed(1)} ${a2x.toFixed(1)},${a2y.toFixed(1)}" fill="${color}" />
+        <title>${escHtml(g.origen)} → ${escHtml(g.destino)} · ${g.items.length} asignación(es)</title>
+      </g>`;
+    });
   svg += '</g>';
 
-  // Nodos
+  // ── Nodos ── (los más grandes se pintan al final, quedan encima)
   svg += '<g class="monitor-nodes">';
-  congs.forEach(c => {
+  congs.slice().sort((a, b) => (radio[a] || 0) - (radio[b] || 0)).forEach(c => {
     const p = pos[c];
-    const gr = grado[c] || { out: 0, in: 0 };
-    const radio = 22 + Math.min(13, Math.log2(gr.out + gr.in + 1) * 4);
+    if (!p) return;
+    const gr = grados[c] || { out: 0, in: 0 };
+    const r = radio[c] || 8;
     const activa = esActiva(c);
     const esSel = sel === c;
-    const atenuado = sel && !esSel && !vecinos.has(c);
+    const cerca = !!foco && (c === foco || (vecinos && vecinos.has(c)));
+    const atenuado = !!foco && !cerca;
     const color = monitorColor(c);
-    const etiqueta = c.length > 17 ? c.slice(0, 16) + '…' : c;
+    const etiqueta = c.length > 18 ? c.slice(0, 17) + '…' : c;
 
-    svg += `<g class="monitor-node ${activa ? 'is-active' : ''} ${esSel ? 'is-selected' : ''} ${atenuado ? 'is-dim' : ''}"
+    svg += `<g class="monitor-node ${activa ? 'is-active' : ''} ${esSel ? 'is-selected' : ''} ${cerca ? 'is-focus' : ''} ${atenuado ? 'is-dim' : ''}"
       data-cong="${escHtml(c)}" transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})" style="color:${color}">
-      ${activa ? `<circle class="monitor-node-halo" r="${(radio + 9).toFixed(1)}" fill="none" stroke="${color}" />` : ''}
-      <circle class="monitor-node-bg" r="${radio.toFixed(1)}" fill="${color}" fill-opacity="0.16" stroke="${color}" stroke-width="2" />
-      <text class="monitor-node-initials" text-anchor="middle" dy="4.5" font-size="${Math.max(11, radio * 0.5).toFixed(1)}" fill="${color}">${escHtml(monitorIniciales(c))}</text>
-      <text class="monitor-node-label" text-anchor="middle" y="${(radio + 15).toFixed(1)}" font-size="11">${escHtml(etiqueta)}</text>
-      ${gr.out ? `<text class="monitor-node-badge" text-anchor="middle" x="${(radio * 0.62).toFixed(1)}" y="${(-radio * 0.38).toFixed(1)}" font-size="10">${gr.out}</text>` : ''}
+      ${activa ? `<circle class="monitor-node-halo" r="${(r + 7).toFixed(1)}" fill="none" stroke="${color}" />` : ''}
+      <circle class="monitor-node-glow" r="${(r * 1.9).toFixed(1)}" fill="${color}" fill-opacity="0.16" filter="url(#monitor-glow)" />
+      <circle class="monitor-node-bg" r="${r.toFixed(1)}" fill="${color}" />
+      <text class="monitor-node-label" text-anchor="middle" y="${(r + 13).toFixed(1)}">${escHtml(etiqueta)}</text>
       <title>${escHtml(c)} · ${gr.out} salida(s) · ${gr.in} entrada(s)</title>
     </g>`;
   });
@@ -481,7 +633,40 @@ function monitorRenderGrafo() {
 
   layer.innerHTML = svg;
   monitorAplicarZoom();
+  monitorAplicarFoco(foco);
   monitorRenderDetalleNodo();
+}
+
+// Resalta el nodo bajo el puntero (o el seleccionado) y atenúa el resto,
+// igual que el grafo de Obsidian.
+function monitorHoverNodo(cong) {
+  const nuevo = cong || '';
+  if (monitorState.hover === nuevo) return;
+  monitorState.hover = nuevo;
+  monitorAplicarFoco(nuevo || monitorState.selected || '');
+}
+
+function monitorAplicarFoco(cong) {
+  const layer = document.getElementById('monitor-graph-layer');
+  if (!layer) return;
+  const adj = monitorState.adj || {};
+  const vecinos = (cong && adj[cong]) ? adj[cong] : null;
+
+  layer.querySelectorAll('.monitor-edge-group').forEach(el => {
+    const o = el.getAttribute('data-origen') || '';
+    const d = el.getAttribute('data-destino') || '';
+    const toca = !!cong && (o === cong || d === cong);
+    el.classList.toggle('is-focus', toca);
+    el.classList.toggle('is-dim', !!cong && !toca);
+  });
+
+  layer.querySelectorAll('.monitor-node').forEach(el => {
+    const c = el.getAttribute('data-cong') || '';
+    const cerca = !!cong && (c === cong || !!(vecinos && vecinos.has(c)));
+    el.classList.toggle('is-focus', cerca);
+    el.classList.toggle('is-dim', !!cong && !cerca);
+    el.classList.toggle('is-selected', monitorState.selected === c);
+  });
 }
 
 function monitorRenderDetalleNodo() {
@@ -522,6 +707,7 @@ function monitorRenderDetalleNodo() {
 
 function monitorSeleccionarNodo(cong) {
   monitorState.selected = monitorState.selected === cong ? '' : (cong || '');
+  monitorState.hover = '';
   monitorRenderGrafo();
 }
 
@@ -573,6 +759,24 @@ function monitorBindGrafo() {
     }
     monitorSeleccionarNodo('');
   });
+
+  // Foco tipo Obsidian: al pasar el ratón se ilumina el vecindario
+  svg.addEventListener('pointerover', e => {
+    const nodo = e.target.closest('.monitor-node');
+    if (nodo) monitorHoverNodo(nodo.getAttribute('data-cong'));
+  });
+
+  svg.addEventListener('pointerout', e => {
+    const nodo = e.target.closest('.monitor-node');
+    if (!nodo) return;
+    const siguiente = e.relatedTarget && e.relatedTarget.closest
+      ? e.relatedTarget.closest('.monitor-node')
+      : null;
+    if (siguiente === nodo) return;
+    monitorHoverNodo('');
+  });
+
+  svg.addEventListener('pointerleave', () => monitorHoverNodo(''));
 
   svg.addEventListener('wheel', e => {
     if (!e.target.closest('#monitor-graph')) return;
@@ -652,6 +856,8 @@ Object.assign(window, {
   monitorRenderGrafo,
   monitorRenderDetalleNodo,
   monitorSeleccionarNodo,
+  monitorHoverNodo,
+  monitorAplicarFoco,
   monitorZoomGrafo,
   monitorResetZoom,
   monitorBindGrafo,
