@@ -3,6 +3,10 @@
    Origen: DISCURSAPP .html, script principal (L4642-5054)
    ========================================================================== */
 function saveBlockedThemes() {
+    // Guarda una copia del estado ANTERIOR (localStorage aun tiene el valor previo)
+    // para poder recuperar la lista si se borra por error.
+    guardarCopiaAnteriorBloqueos();
+
     const json = JSON.stringify(blockedThemes);
     if (db) {
         try { db.transaction(["files"], "readwrite").objectStore("files").put(json, "blockedThemes"); }
@@ -94,6 +98,7 @@ function renderBsqPreselectPanel() {
 
 function renderBosquejosView() {
     const grid = document.getElementById('bosquejos-grid');
+    actualizarBotonRestaurarCopia();
     const search = (document.getElementById('bosquejos-search')?.value || '').trim().toLowerCase();
     const filter = document.getElementById('bosquejos-filter')?.value || 'TODOS';
 
@@ -315,8 +320,10 @@ async function clearAllBlockedThemes() {
         blockedThemes = {};
         saveBlockedThemes();
         renderBosquejosView();
+        actualizarBotonRestaurarCopia();
         const activeTab = document.querySelector('.tab-btn.active')?.dataset?.tab;
         if (activeTab === 'dashboard') renderCards();
+        mostrarToast('✓ Bloqueos eliminados. Si los necesitas, usa «↩️ Restaurar copia».', 'success');
     }
 }
 
@@ -388,6 +395,259 @@ function confirmBulkBloqueo() {
     if (activeTab === 'dashboard') renderCards();
 }
 
+// ── RESPALDO E IMPORTACIÓN DE BLOQUEOS ──────────────────────────────────────
+// La lista de bosquejos bloqueados vive en localStorage/IndexedDB. Para no
+// perderla si se borra por error se guarda una copia del estado anterior en
+// cada cambio y se puede importar un archivo CSV (el que exporta la app) o JSON.
+const BSQ_BACKUP_KEY = 'discursapp_blockedThemes_backup';
+
+function normalizarMesBloqueo(valor) {
+    const v = (valor == null ? '' : valor).toString().trim();
+    if (!v) return '';
+    const n = normalizeStr(v);
+    if (!n) return '';
+    if (n === 'todos' || n === 'todos los meses' || n === 'todas' || n === 'siempre' || n === '*') return 'TODOS';
+    let idx = MESES.findIndex(m => normalizeStr(m) === n);
+    if (idx < 0 && n.length >= 3) idx = MESES.findIndex(m => normalizeStr(m).slice(0, 3) === n.slice(0, 3));
+    return idx >= 0 ? MESES[idx] : '';
+}
+
+function sanitizarBloqueos(datos) {
+    const salida = {};
+    if (!datos || typeof datos !== 'object') return salida;
+    Object.keys(datos).forEach(k => {
+        const num = (k == null ? '' : k.toString()).replace(/[^0-9]/g, '');
+        if (!num) return;
+        const crudo = datos[k];
+        let fromMonth = '';
+        let reason = '';
+        if (typeof crudo === 'string') {
+            fromMonth = normalizarMesBloqueo(crudo);
+        } else if (crudo && typeof crudo === 'object') {
+            fromMonth = normalizarMesBloqueo(crudo.fromMonth ?? crudo.desde ?? crudo.month ?? crudo.mes);
+            reason = (crudo.reason ?? crudo.motivo ?? '').toString().trim().slice(0, 200);
+        }
+        salida[String(parseInt(num, 10))] = { fromMonth: fromMonth || 'TODOS', reason };
+    });
+    return salida;
+}
+
+function guardarCopiaAnteriorBloqueos() {
+    try {
+        const previo = localStorage.getItem('discursapp_blockedThemes');
+        if (!previo) return;
+        const data = sanitizarBloqueos(JSON.parse(previo));
+        if (!Object.keys(data).length) return;
+        localStorage.setItem(BSQ_BACKUP_KEY, JSON.stringify({
+            version: 1,
+            savedAt: new Date().toISOString(),
+            data
+        }));
+    } catch (e) {
+        console.warn('No se pudo guardar la copia de bloqueos:', e);
+    }
+}
+
+function leerCopiaBloqueos() {
+    try {
+        const crudo = localStorage.getItem(BSQ_BACKUP_KEY);
+        if (!crudo) return null;
+        const obj = JSON.parse(crudo);
+        const data = sanitizarBloqueos(obj && obj.data ? obj.data : obj);
+        if (!Object.keys(data).length) return null;
+        return { savedAt: (obj && obj.savedAt) || '', data };
+    } catch (e) {
+        return null;
+    }
+}
+
+function actualizarBotonRestaurarCopia() {
+    const btn = document.getElementById('btn-bsq-restore-backup');
+    if (!btn) return;
+    const copia = leerCopiaBloqueos();
+    if (!copia) {
+        btn.style.display = 'none';
+        btn.removeAttribute('title');
+        return;
+    }
+    btn.style.display = '';
+    let fecha = '';
+    try { fecha = copia.savedAt ? new Date(copia.savedAt).toLocaleString('es-MX') : ''; } catch (e) { fecha = ''; }
+    btn.title = 'Restaurar ' + Object.keys(copia.data).length + ' bosquejo(s) guardados' + (fecha ? ' el ' + fecha : '');
+}
+
+function parseFilaCSV(linea, delim) {
+    const celdas = [];
+    let actual = '';
+    let entreComillas = false;
+    for (let i = 0; i < linea.length; i++) {
+        const c = linea[i];
+        if (entreComillas) {
+            if (c === '"') {
+                if (linea[i + 1] === '"') { actual += '"'; i++; }
+                else entreComillas = false;
+            } else actual += c;
+        } else if (c === '"') {
+            entreComillas = true;
+        } else if (c === delim) {
+            celdas.push(actual);
+            actual = '';
+        } else {
+            actual += c;
+        }
+    }
+    celdas.push(actual);
+    return celdas;
+}
+
+function parseBloqueosCSV(texto) {
+    const limpio = (texto || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    const lineas = limpio.split('\n').filter(l => l.trim() !== '');
+    if (!lineas.length) return {};
+    let delim = ',';
+    let max = 0;
+    [';', ',', '\t'].forEach(d => {
+        const n = lineas[0].split(d).length;
+        if (n > max) { max = n; delim = d; }
+    });
+    const filas = lineas.map(l => parseFilaCSV(l, delim));
+    let colNum = 0, colDesde = 2, colMotivo = 3, desde = 0;
+    const cabecera = filas[0].map(c => normalizeStr(c));
+    if (cabecera.some(c => /bosquejo|numero|^n$/.test(c))) {
+        desde = 1;
+        const buscar = (re, porDefecto) => {
+            const i = cabecera.findIndex(c => re.test(c));
+            return i >= 0 ? i : porDefecto;
+        };
+        colNum = buscar(/bosquejo|numero|^n$/, 0);
+        colDesde = buscar(/desde|bloquead|mes/, 2);
+        colMotivo = buscar(/motivo|razon/, 3);
+    }
+    const mapa = {};
+    for (let i = desde; i < filas.length; i++) {
+        const fila = filas[i];
+        const num = (fila[colNum] || '').replace(/[^0-9]/g, '');
+        if (!num) continue;
+        mapa[num] = {
+            fromMonth: normalizarMesBloqueo(fila[colDesde]) || 'TODOS',
+            reason: (fila[colMotivo] || '').trim().slice(0, 200)
+        };
+    }
+    return sanitizarBloqueos(mapa);
+}
+
+function parseBloqueosJSON(texto) {
+    const obj = JSON.parse(texto);
+    let data = obj;
+    if (obj && !Array.isArray(obj)) data = obj.blockedThemes || obj.data || obj;
+    if (Array.isArray(data)) {
+        const mapa = {};
+        data.forEach(v => {
+            if (typeof v === 'number' || typeof v === 'string') {
+                mapa[v] = { fromMonth: 'TODOS', reason: '' };
+            } else if (v && typeof v === 'object') {
+                const k = v.num ?? v.n ?? v.bosquejo ?? v.id;
+                if (k != null) mapa[k] = { fromMonth: v.fromMonth ?? v.desde ?? 'TODOS', reason: v.reason ?? v.motivo ?? '' };
+            }
+        });
+        data = mapa;
+    }
+    if (!data || typeof data !== 'object') throw new Error('Formato no reconocido');
+    return sanitizarBloqueos(data);
+}
+
+function importarBosquejosBloqueados() {
+    let input = document.getElementById('bsq-import-input');
+    if (!input) {
+        input = document.createElement('input');
+        input.type = 'file';
+        input.id = 'bsq-import-input';
+        input.accept = '.csv,.json,.txt,text/csv,application/json,text/plain';
+        input.style.display = 'none';
+        input.addEventListener('change', async (e) => {
+            const archivo = e.target.files && e.target.files[0];
+            e.target.value = '';
+            if (archivo) await procesarArchivoBloqueos(archivo);
+        });
+        document.body.appendChild(input);
+    }
+    input.value = '';
+    input.click();
+}
+
+async function procesarArchivoBloqueos(archivo) {
+    let importados = {};
+    try {
+        const texto = await archivo.text();
+        const esJSON = /\.json$/i.test(archivo.name) || /^\s*[\[{]/.test(texto);
+        importados = esJSON ? parseBloqueosJSON(texto) : parseBloqueosCSV(texto);
+    } catch (err) {
+        console.error('Error al leer el archivo de bloqueos:', err);
+        mostrarToast('No se pudo leer el archivo (usa el CSV exportado por la app o un JSON válido).', 'error');
+        return;
+    }
+    await aplicarBloqueosImportados(importados, archivo.name);
+}
+
+async function aplicarBloqueosImportados(importados, origen) {
+    const keys = Object.keys(importados || {});
+    if (!keys.length) {
+        mostrarToast('El archivo no contiene bosquejos bloqueados reconocibles.', 'error');
+        return;
+    }
+    const actuales = Object.keys(blockedThemes).length;
+    let reemplazar = false;
+    if (actuales) {
+        reemplazar = await showConfirm(
+            'Importar bosquejos bloqueados',
+            'El archivo "' + (origen || 'seleccionado') + '" contiene ' + keys.length +
+            ' bosquejo(s) y la app ya tiene ' + actuales + ' bloqueo(s).\n\n' +
+            '«Combinar» añade y actualiza los del archivo.\n' +
+            '«Reemplazar» deja solo los del archivo.',
+            { okLabel: 'Reemplazar', cancelLabel: 'Combinar' }
+        );
+    }
+    let nuevos = 0;
+    let actualizados = 0;
+    keys.forEach(k => {
+        if (blockedThemes[k]) actualizados++; else nuevos++;
+    });
+    if (reemplazar) blockedThemes = {};
+    keys.forEach(k => { blockedThemes[k] = importados[k]; });
+    saveBlockedThemes();
+    renderBosquejosView();
+    actualizarBotonRestaurarCopia();
+    const activeTab = document.querySelector('.tab-btn.active')?.dataset?.tab;
+    if (activeTab === 'dashboard') renderCards();
+    mostrarToast('✓ Importados ' + keys.length + ' bosquejo(s): ' + nuevos + ' nuevo(s), ' +
+        actualizados + ' actualizado(s)' + (reemplazar ? ' (lista reemplazada)' : '') + '.', 'success');
+}
+
+async function restaurarCopiaBloqueos() {
+    const copia = leerCopiaBloqueos();
+    if (!copia) {
+        mostrarToast('No hay ninguna copia de seguridad guardada todavía.', 'error');
+        return;
+    }
+    const keys = Object.keys(copia.data);
+    let fecha = '';
+    try { fecha = copia.savedAt ? new Date(copia.savedAt).toLocaleString('es-MX') : ''; } catch (e) { fecha = ''; }
+    const ok = await showConfirm(
+        'Restaurar copia de seguridad',
+        'Se restaurarán ' + keys.length + ' bosquejo(s) bloqueado(s)' + (fecha ? ' guardados el ' + fecha : '') +
+        '. Los bloqueos actuales se conservan y se actualizan los de la copia.',
+        { okLabel: 'Restaurar' }
+    );
+    if (!ok) return;
+    keys.forEach(k => { blockedThemes[k] = copia.data[k]; });
+    saveBlockedThemes();
+    renderBosquejosView();
+    actualizarBotonRestaurarCopia();
+    const activeTab = document.querySelector('.tab-btn.active')?.dataset?.tab;
+    if (activeTab === 'dashboard') renderCards();
+    mostrarToast('✓ Restaurados ' + keys.length + ' bosquejo(s) bloqueado(s).', 'success');
+}
+
 // ── Puente con el resto de la app ───────────────────────────────────────────
 // El script original era un unico ambito global. Se conserva ese contrato para
 // no alterar el comportamiento; cada modulo publica solo lo que necesita.
@@ -411,4 +671,7 @@ Object.assign(window, {
   closeBloqueoModal,
   openBulkBloqueoModal,
   confirmBulkBloqueo,
+  importarBosquejosBloqueados,
+  restaurarCopiaBloqueos,
+  actualizarBotonRestaurarCopia,
 });
