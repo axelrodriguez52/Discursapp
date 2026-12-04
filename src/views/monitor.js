@@ -402,6 +402,15 @@ function monitorRenderGrafo() {
     });
   }
 
+  // Novedades desde el último dibujo: se animan al aparecer
+  const clavesAristas = new Set(grupos.keys());
+  const aristasPrevias = monitorState.graphEdges;
+  const nuevasAristas = aristasPrevias
+    ? new Set(Array.from(clavesAristas).filter(k => !aristasPrevias.has(k)))
+    : new Set();
+  const congsPrevias = monitorState.graphCongs;
+  const nuevasCongs = congsPrevias ? new Set(congs.filter(c => !congsPrevias.has(c))) : new Set();
+
   const recientes = monitorState.events.filter(e => ahora - e.ts < 30000);
   const esReciente = (o, d) => recientes.some(e => e.origen === o && e.destino === d && e.tipo !== 'liberada');
 
@@ -420,7 +429,7 @@ function monitorRenderGrafo() {
 
   // Hilos
   svg += '<g class="monitor-edges">';
-  grupos.forEach(g => {
+  grupos.forEach((g, k) => {
     const p1 = pos[g.origen], p2 = pos[g.destino];
     const dx = p2.x - p1.x, dy = p2.y - p1.y;
     const len = Math.hypot(dx, dy) || 1;
@@ -445,29 +454,36 @@ function monitorRenderGrafo() {
     const grosor = Math.min(6, 1.6 + Math.log2(g.items.length + 1) * 1.7);
     const atenuado = sel && sel !== g.origen && sel !== g.destino;
     const caliente = esReciente(g.origen, g.destino);
+    const esNueva = nuevasAristas.has(k);
 
     svg += `<g class="monitor-edge-group ${atenuado ? 'is-dim' : ''}">
-      <path class="monitor-edge ${caliente ? 'is-hot' : ''}" d="${d}" stroke="${color}" stroke-width="${grosor.toFixed(2)}" />
+      <path class="monitor-edge ${caliente && !esNueva ? 'is-hot' : ''} ${esNueva ? 'is-new' : ''}"
+        d="${d}" stroke="${color}" stroke-width="${grosor.toFixed(2)}" data-hot="${caliente ? '1' : '0'}" />
       <path class="monitor-edge-hit" d="${d}" />
       <polygon class="monitor-arrow" points="${x2.toFixed(1)},${y2.toFixed(1)} ${a1x.toFixed(1)},${a1y.toFixed(1)} ${a2x.toFixed(1)},${a2y.toFixed(1)}" fill="${color}" />
+      ${caliente ? `<circle class="monitor-edge-pulse" r="2.4" fill="${color}">
+        <animateMotion dur="${(2 + (g.items.length % 3) * 0.35).toFixed(1)}s" repeatCount="indefinite" path="${d}" />
+      </circle>` : ''}
       <title>${escHtml(g.origen)} → ${escHtml(g.destino)} · ${g.items.length} asignación(es)</title>
     </g>`;
   });
   svg += '</g>';
 
   // Nodos
+  const radios = {};
   svg += '<g class="monitor-nodes">';
   congs.forEach(c => {
     const p = pos[c];
     const gr = grado[c] || { out: 0, in: 0 };
     const radio = 22 + Math.min(13, Math.log2(gr.out + gr.in + 1) * 4);
+    radios[c] = radio;
     const activa = esActiva(c);
     const esSel = sel === c;
     const atenuado = sel && !esSel && !vecinos.has(c);
     const color = monitorColor(c);
     const etiqueta = c.length > 17 ? c.slice(0, 16) + '…' : c;
 
-    svg += `<g class="monitor-node ${activa ? 'is-active' : ''} ${esSel ? 'is-selected' : ''} ${atenuado ? 'is-dim' : ''}"
+    svg += `<g class="monitor-node ${activa ? 'is-active' : ''} ${esSel ? 'is-selected' : ''} ${atenuado ? 'is-dim' : ''} ${nuevasCongs.has(c) ? 'is-new-node' : ''}"
       data-cong="${escHtml(c)}" transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})" style="color:${color}">
       ${activa ? `<circle class="monitor-node-halo" r="${(radio + 9).toFixed(1)}" fill="none" stroke="${color}" />` : ''}
       <circle class="monitor-node-bg" r="${radio.toFixed(1)}" fill="${color}" fill-opacity="0.16" stroke="${color}" stroke-width="2" />
@@ -480,44 +496,184 @@ function monitorRenderGrafo() {
   svg += '</g>';
 
   layer.innerHTML = svg;
+  monitorState.pos = pos;
+  monitorState.radios = radios;
+  monitorState.graphEdges = clavesAristas;
+  monitorState.graphCongs = new Set(congs);
+
+  // Dibuja sobre la marcha las conexiones que acaban de aparecer
+  layer.querySelectorAll('.monitor-edge.is-new').forEach(p => {
+    let largo = 0;
+    try { largo = p.getTotalLength(); } catch (e) { largo = 0; }
+    if (!largo) return;
+    p.style.strokeDasharray = String(largo);
+    p.style.strokeDashoffset = String(largo);
+    requestAnimationFrame(() => {
+      p.style.transition = 'stroke-dashoffset 0.9s ease-out';
+      p.style.strokeDashoffset = '0';
+    });
+    setTimeout(() => {
+      p.classList.remove('is-new');
+      p.style.strokeDasharray = '';
+      p.style.strokeDashoffset = '';
+      p.style.transition = '';
+      if (p.getAttribute('data-hot') === '1') p.classList.add('is-hot');
+    }, 1250);
+  });
+
   monitorAplicarZoom();
   monitorRenderDetalleNodo();
 }
 
+function monitorRolOrador(nombre) {
+  try {
+    if (typeof globalSpeakers !== 'undefined' && Array.isArray(globalSpeakers)) {
+      const n = normalizeStr(nombre || '');
+      const o = globalSpeakers.find(s => normalizeStr(s.nombre) === n);
+      if (o && o.rol) return o.rol;
+    }
+  } catch (e) { /* sin datos de la app */ }
+  return '';
+}
+
+// "domingo, 15 de marzo de 2026" → "15 de marzo de 2026"
+function monitorFechaCorta(fecha) {
+  const f = monitorNormalizarFecha(fecha || '');
+  return f.replace(/^[^,]+,\s*/, '');
+}
+
+// Tarjeta que se abre junto a la congregación seleccionada
 function monitorRenderDetalleNodo() {
-  const box = document.getElementById('monitor-node-detail');
-  if (!box) return;
+  const pop = document.getElementById('monitor-node-pop');
+  const legacy = document.getElementById('monitor-node-detail');
+  if (legacy) {
+    legacy.style.display = 'none';
+    legacy.innerHTML = '';
+  }
+  if (!pop) return;
 
   const sel = monitorState.selected;
-  if (!sel) {
-    box.style.display = 'none';
-    box.innerHTML = '';
+  if (!sel || !monitorState.pos || !monitorState.pos[sel]) {
+    pop.style.display = 'none';
+    pop.innerHTML = '';
     return;
   }
 
   const asigs = monitorAsignacionesGrafo().filter(a => a.origen === sel || a.destino === sel);
-  const salen = asigs.filter(a => a.origen === sel).length;
-  const entran = asigs.filter(a => a.destino === sel).length;
+  const salen = asigs.filter(a => a.origen === sel);
+  const entran = asigs.filter(a => a.destino === sel);
 
-  box.style.display = '';
-  box.innerHTML = `
-    <div class="monitor-node-detail-head">
-      <span class="monitor-node-chip" style="background:${monitorColor(sel)}">${escHtml(monitorIniciales(sel))}</span>
-      <div>
-        <div class="monitor-node-detail-title">${escHtml(sel)}</div>
-        <div class="monitor-node-detail-sub">${salen} salida(s) · ${entran} entrada(s)</div>
+  const fila = (a, salida) => {
+    const otro = salida ? a.destino : a.origen;
+    const rol = monitorRolOrador(a.nombre);
+    const meta = [
+      otro,
+      a.tema ? '#' + a.tema : '',
+      monitorFechaCorta(a.fecha),
+      a.hora || ''
+    ].filter(Boolean).join(' · ');
+    return `<div class="monitor-pop-item">
+      <span class="monitor-pop-dir ${salida ? 'out' : 'in'}">${salida ? '→' : '←'}</span>
+      <div class="monitor-pop-info">
+        <div class="monitor-pop-name">${escHtml(a.nombre || '—')}${rol ? `<span class="monitor-pop-role">${escHtml(rol)}</span>` : ''}</div>
+        <div class="monitor-pop-meta">${escHtml(meta)}</div>
       </div>
-      <button class="monitor-icon-btn" onclick="monitorSeleccionarNodo('')" title="Quitar selección">✕</button>
-    </div>
-    <div class="monitor-node-detail-list">
-      ${asigs.length ? asigs.slice(0, 14).map(a => `
-        <div class="monitor-node-detail-item">
-          <span class="monitor-dir ${a.origen === sel ? 'out' : 'in'}">${a.origen === sel ? '→' : '←'}</span>
-          <span class="monitor-node-detail-text">${escHtml(a.origen === sel ? a.destino : a.origen)} · ${escHtml(a.nombre || '—')}</span>
-          <span class="monitor-node-detail-meta">${a.tema ? '#' + escHtml(String(a.tema)) : ''}${a.fecha ? ' · ' + escHtml(monitorNormalizarFecha(a.fecha)) : ''}</span>
-        </div>`).join('') : '<div class="monitor-empty monitor-empty--slim">Sin asignaciones para esta congregación.</div>'}
-      ${asigs.length > 14 ? `<div class="monitor-muted" style="padding:6px 2px">y ${asigs.length - 14} más…</div>` : ''}
     </div>`;
+  };
+
+  pop.innerHTML = `
+    <div class="monitor-pop-head">
+      <span class="monitor-pop-chip" style="background:${monitorColor(sel)}">${escHtml(monitorIniciales(sel))}</span>
+      <div class="monitor-pop-titles">
+        <div class="monitor-pop-title">${escHtml(sel)}</div>
+        <div class="monitor-pop-sub">${salen.length} salida(s) · ${entran.length} entrada(s)</div>
+      </div>
+      <button class="monitor-icon-btn monitor-pop-close" onclick="monitorSeleccionarNodo('')" title="Cerrar">✕</button>
+    </div>
+    <div class="monitor-pop-body">
+      ${salen.length ? `<div class="monitor-pop-sec">
+        <div class="monitor-pop-sec-title">Discursantes que salen <span>${salen.length}</span></div>
+        ${salen.map(a => fila(a, true)).join('')}
+      </div>` : ''}
+      ${entran.length ? `<div class="monitor-pop-sec">
+        <div class="monitor-pop-sec-title">Discursantes que reciben <span>${entran.length}</span></div>
+        ${entran.map(a => fila(a, false)).join('')}
+      </div>` : ''}
+      ${!asigs.length ? '<div class="monitor-empty monitor-empty--slim">Todavía no hay discursantes asignados.</div>' : ''}
+    </div>`;
+
+  pop.style.display = 'flex';
+  monitorColocarPopover();
+}
+
+// Coloca la tarjeta junto al nodo (siguiendo zoom, paneo y pantalla completa)
+function monitorColocarPopover() {
+  const pop = document.getElementById('monitor-node-pop');
+  const wrap = document.querySelector('.monitor-graph-wrap');
+  const layer = document.getElementById('monitor-graph-layer');
+  const svg = document.getElementById('monitor-graph');
+  if (!pop || !wrap || !layer || !svg) return;
+  if (pop.style.display === 'none') return;
+
+  const sel = monitorState.selected;
+  const p = sel && monitorState.pos && monitorState.pos[sel];
+  if (!p) {
+    pop.style.display = 'none';
+    return;
+  }
+
+  const ctm = layer.getScreenCTM();
+  if (!ctm) return;
+
+  const punto = svg.createSVGPoint();
+  punto.x = p.x;
+  punto.y = p.y;
+  const pantalla = punto.matrixTransform(ctm);
+  const wr = wrap.getBoundingClientRect();
+  const cx = pantalla.x - wr.left;
+  const cy = pantalla.y - wr.top;
+  const escala = Math.hypot(ctm.a, ctm.b) || 1;
+  const rPx = ((monitorState.radios && monitorState.radios[sel]) || 24) * escala;
+
+  pop.style.visibility = 'hidden';
+  pop.style.left = '0px';
+  pop.style.top = '0px';
+  const pw = pop.offsetWidth || 290;
+  const ph = pop.offsetHeight || 260;
+  const margen = 10;
+
+  let left = cx + rPx + 14;
+  if (left + pw > wr.width - margen) left = cx - rPx - 14 - pw;
+  const maxLeft = Math.max(margen, wr.width - pw - margen);
+  left = Math.max(margen, Math.min(maxLeft, left));
+
+  let top = cy - ph / 2;
+  const maxTop = Math.max(margen, wr.height - ph - margen);
+  top = Math.max(margen, Math.min(maxTop, top));
+
+  pop.style.left = left.toFixed(1) + 'px';
+  pop.style.top = top.toFixed(1) + 'px';
+  pop.style.visibility = '';
+}
+
+function monitorToggleFullscreen() {
+  const card = document.getElementById('monitor-graph-card');
+  if (!card) return;
+
+  if (document.fullscreenElement) {
+    if (document.exitFullscreen) document.exitFullscreen();
+    return;
+  }
+
+  const pedir = card.requestFullscreen || card.webkitRequestFullscreen;
+  if (!pedir) {
+    mostrarToast('⚠️ Este navegador no permite pantalla completa.', 'error');
+    return;
+  }
+  try {
+    const r = pedir.call(card);
+    if (r && typeof r.catch === 'function') r.catch(() => {});
+  } catch (e) { /* sin permiso */ }
 }
 
 function monitorSeleccionarNodo(cong) {
@@ -531,6 +687,7 @@ function monitorAplicarZoom() {
   if (!layer) return;
   const z = monitorState.zoom || { k: 1, x: 0, y: 0 };
   layer.setAttribute('transform', `translate(${z.x.toFixed(2)} ${z.y.toFixed(2)}) scale(${z.k.toFixed(3)})`);
+  monitorColocarPopover();
 }
 
 function monitorZoomGrafo(factor, evt) {
@@ -541,13 +698,14 @@ function monitorZoomGrafo(factor, evt) {
   if (nk === z.k) return;
 
   if (evt) {
-    const rect = svg.getBoundingClientRect();
-    const vb = svg.viewBox.baseVal;
-    if (rect.width && rect.height) {
-      const px = ((evt.clientX - rect.left) / rect.width) * vb.width;
-      const py = ((evt.clientY - rect.top) / rect.height) * vb.height;
-      z.x = px - (px - z.x) * (nk / z.k);
-      z.y = py - (py - z.y) * (nk / z.k);
+    const ctm = svg.getScreenCTM();
+    if (ctm) {
+      const punto = svg.createSVGPoint();
+      punto.x = evt.clientX;
+      punto.y = evt.clientY;
+      const local = punto.matrixTransform(ctm.inverse());
+      z.x = local.x - (local.x - z.x) * (nk / z.k);
+      z.y = local.y - (local.y - z.y) * (nk / z.k);
     }
   }
   z.k = nk;
@@ -574,6 +732,20 @@ function monitorBindGrafo() {
     monitorSeleccionarNodo('');
   });
 
+  // La tarjeta junto al nodo sigue al zoom, al tamaño de la ventana y a
+  // la pantalla completa.
+  window.addEventListener('resize', () => monitorColocarPopover());
+  document.addEventListener('fullscreenchange', () => {
+    const btn = document.getElementById('monitor-full-btn');
+    if (btn) btn.textContent = document.fullscreenElement ? '⤢' : '⛶';
+    setTimeout(() => monitorColocarPopover(), 120);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && monitorEstaActivo() && monitorState.selected && !document.fullscreenElement) {
+      monitorSeleccionarNodo('');
+    }
+  });
+
   svg.addEventListener('wheel', e => {
     if (!e.target.closest('#monitor-graph')) return;
     e.preventDefault();
@@ -583,13 +755,13 @@ function monitorBindGrafo() {
   svg.addEventListener('pointerdown', e => {
     if (e.pointerType === 'touch') return; // en móvil se permite el scroll vertical
     if (e.target.closest('.monitor-node')) return;
-    const vb = svg.viewBox.baseVal;
-    const rect = svg.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
+    const ctm = svg.getScreenCTM();
+    if (!ctm || !ctm.a) return;
+    const paso = 1 / ctm.a;
     _monitorPan = {
       x: e.clientX, y: e.clientY,
       ox: monitorState.zoom.x, oy: monitorState.zoom.y,
-      sx: vb.width / rect.width, sy: vb.height / rect.height
+      sx: paso, sy: paso
     };
     svg.classList.add('is-panning');
   });
@@ -652,6 +824,8 @@ Object.assign(window, {
   monitorRenderGrafo,
   monitorRenderDetalleNodo,
   monitorSeleccionarNodo,
+  monitorColocarPopover,
+  monitorToggleFullscreen,
   monitorZoomGrafo,
   monitorResetZoom,
   monitorBindGrafo,

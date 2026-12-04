@@ -33,6 +33,10 @@ window.monitorState = {
   firstSnapshot: true,
   dedup: {},           // clave suave -> timestamp (evita duplicados app/hoja)
   selected: '',        // congregación seleccionada en el grafo
+  pos: null,           // posiciones (viewBox) del último dibujo del grafo
+  radios: null,        // radio de cada nodo en el grafo
+  graphEdges: null,    // aristas ya dibujadas (para animar las nuevas)
+  graphCongs: null,    // nodos ya dibujados (para animar los nuevos)
   zoom: { k: 1, x: 0, y: 0 },
   localKeys: null      // último snapshot de allAssignments (eventos locales)
 };

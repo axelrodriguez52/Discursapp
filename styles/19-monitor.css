@@ -214,6 +214,7 @@
 /* ── Grafo ─────────────────────────────────────────────────────── */
 .monitor-graph-wrap {
   position: relative;
+  height: clamp(340px, 58vh, 700px);
   border-radius: var(--radius-sm);
   overflow: hidden;
   background:
@@ -227,8 +228,7 @@
 #monitor-graph {
   display: block;
   width: 100%;
-  height: auto;
-  min-height: 340px;
+  height: 100%;
   cursor: grab;
   user-select: none;
 }
@@ -272,7 +272,9 @@
 .monitor-node { cursor: pointer; }
 
 .monitor-node-bg {
-  transition: fill-opacity 0.2s var(--ease), filter 0.2s var(--ease);
+  transition: fill-opacity 0.2s var(--ease), filter 0.2s var(--ease), transform 0.25s var(--ease);
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
 .monitor-node:hover .monitor-node-bg { fill-opacity: 0.3; }
@@ -283,7 +285,10 @@
   fill-opacity: 0.34;
   stroke-width: 3.5;
   filter: drop-shadow(0 0 10px currentColor);
+  transform: scale(1.14);
 }
+
+.monitor-node.is-new-node { animation: monitorNodeIn 0.55s var(--ease); }
 
 .monitor-node-initials {
   font-weight: 800;
@@ -313,24 +318,36 @@
   pointer-events: none;
 }
 
-/* ── Detalle de nodo ───────────────────────────────────────────── */
-.monitor-node-detail {
-  margin-top: 12px;
-  border-top: 1px dashed var(--border-hi);
-  padding-top: 12px;
+/* ── Tarjeta del nodo (se abre al hacer clic) ──────────────────── */
+.monitor-node-pop {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  width: min(300px, calc(100% - 20px));
+  max-height: calc(100% - 20px);
+  border-radius: 12px;
+  border: 1px solid var(--border-hi);
+  background: color-mix(in srgb, var(--bg-card) 94%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+  animation: monitorPopIn 0.18s var(--ease);
 }
 
-.monitor-node-detail-head {
+.monitor-pop-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 8px;
+  gap: 9px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
-.monitor-node-chip {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
+.monitor-pop-chip {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
   display: grid;
   place-items: center;
   color: #fff;
@@ -339,11 +356,18 @@
   flex-shrink: 0;
 }
 
-.monitor-node-detail-title { font-size: 14px; font-weight: 700; color: var(--text-1); }
-.monitor-node-detail-sub { font-size: 11px; color: var(--text-3); }
+.monitor-pop-titles { min-width: 0; flex: 1; }
+.monitor-pop-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.monitor-pop-sub { font-size: 10.5px; color: var(--text-3); }
 
 .monitor-icon-btn {
-  margin-left: auto;
   width: 26px;
   height: 26px;
   border-radius: 8px;
@@ -352,32 +376,106 @@
   color: var(--text-2);
   cursor: pointer;
   font-size: 12px;
+  flex-shrink: 0;
 }
 
 .monitor-icon-btn:hover { color: var(--danger); border-color: var(--danger); }
 
-.monitor-node-detail-list {
+.monitor-pop-body {
+  padding: 8px;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-height: 220px;
-  overflow-y: auto;
+  gap: 8px;
 }
 
-.monitor-node-detail-item {
+.monitor-pop-sec-title {
   display: flex;
-  align-items: baseline;
-  gap: 7px;
-  padding: 6px 8px;
-  border-radius: 8px;
-  background: var(--bg-card-alt);
-  font-size: 12px;
+  align-items: center;
+  gap: 6px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--text-3);
+  margin-bottom: 4px;
 }
 
-.monitor-dir { font-weight: 800; color: var(--accent); }
-.monitor-dir.in { color: var(--success); }
-.monitor-node-detail-text { color: var(--text-1); font-weight: 600; }
-.monitor-node-detail-meta { margin-left: auto; color: var(--text-3); font-size: 11px; white-space: nowrap; }
+.monitor-pop-sec-title span {
+  background: var(--border);
+  color: var(--text-2);
+  border-radius: 99px;
+  padding: 1px 6px;
+  font-size: 9px;
+}
+
+.monitor-pop-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 6px 7px;
+  border-radius: 8px;
+}
+
+.monitor-pop-item:hover { background: var(--bg-card-alt); }
+
+.monitor-pop-dir { font-weight: 800; color: var(--accent); line-height: 1.4; }
+.monitor-pop-dir.in { color: var(--success); }
+
+.monitor-pop-info { min-width: 0; flex: 1; }
+
+.monitor-pop-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.monitor-pop-role {
+  margin-left: 5px;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  color: var(--accent);
+  background: var(--accent-dim);
+  border-radius: 99px;
+  padding: 1px 5px;
+  vertical-align: middle;
+}
+
+.monitor-pop-meta {
+  font-size: 10.5px;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+/* Pulso que recorre las conexiones recién usadas */
+.monitor-edge-pulse {
+  pointer-events: none;
+  filter: drop-shadow(0 0 4px currentColor);
+}
+
+/* Pantalla completa del mapa */
+.monitor-card:fullscreen {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 16px;
+  border-radius: 0;
+  background: var(--bg-app);
+}
+
+.monitor-card:fullscreen .monitor-graph-wrap {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.monitor-card:fullscreen #monitor-graph { height: 100%; }
 
 /* ── Feed ──────────────────────────────────────────────────────── */
 .monitor-feed {
@@ -677,6 +775,16 @@
 @keyframes monitorIn {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes monitorPopIn {
+  from { opacity: 0; transform: scale(0.94); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes monitorNodeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 /* ── Adaptación a pantallas ────────────────────────────────────── */

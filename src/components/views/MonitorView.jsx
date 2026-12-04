@@ -43,14 +43,15 @@ export default function MonitorView() {
 
       <div className="monitor-grid">
         <div className="monitor-col-main">
-          <div className="monitor-card">
+          <div id="monitor-graph-card" className="monitor-card">
             <div className="monitor-card-head">
               <h4>Red de asignaciones</h4>
-              <span className="monitor-legend">origen → destino · grosor = nº de envíos</span>
+              <span className="monitor-legend">clic en una congregación para ver sus discursantes</span>
               <div className="monitor-graph-tools">
                 <button type="button" title="Acercar" onClick={() => monitorZoomGrafo(1.2)}>+</button>
                 <button type="button" title="Alejar" onClick={() => monitorZoomGrafo(1 / 1.2)}>−</button>
                 <button type="button" title="Restablecer vista" onClick={() => monitorResetZoom()}>⟲</button>
+                <button id="monitor-full-btn" type="button" title="Ver a pantalla completa" onClick={() => monitorToggleFullscreen()}>⛶</button>
               </div>
             </div>
             <div className="monitor-graph-wrap">
@@ -66,8 +67,8 @@ export default function MonitorView() {
               <div id="monitor-graph-empty" className="monitor-empty" style={{ display: 'none' }}>
                 Sincroniza Google Sheets para dibujar la red de asignaciones.
               </div>
+              <div id="monitor-node-pop" className="monitor-node-pop" style={{ display: 'none' }}></div>
             </div>
-            <div id="monitor-node-detail" className="monitor-node-detail" style={{ display: 'none' }}></div>
           </div>
 
           <div className="monitor-card">
