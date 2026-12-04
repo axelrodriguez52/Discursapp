@@ -191,9 +191,10 @@ const HOJAS_NO_CONGREGACION = new Set([
     'base de consulta', 'buscador de bosquejos', 'catalogo de bosquejos y canticos',
     'catalogo de consulta', 'catalogo de bosquejos', 'control de seleccion',
     'contactos', 'formato master', 'master', 'matriz', 'matriz de congregaciones',
-    'instrucciones', 'configuracion', 'resumen', 'listado', 'datos', 'plantilla'
+    'instrucciones', 'configuracion', 'resumen', 'listado', 'datos', 'plantilla',
+    'programa para imprimir', 'seleccion de discursos'
 ]);
-const HOJAS_NO_CONGREGACION_RE = /^(base|buscador|catalogo|control|contactos|instrucciones|configuracion|ajustes|resumen|matriz|formato|plantilla|datos|listado|registro|indice|guia|ayuda|hoja|sheet)\b/;
+const HOJAS_NO_CONGREGACION_RE = /^(base|buscador|catalogo|control|contactos|instrucciones|configuracion|ajustes|resumen|matriz|formato|plantilla|datos|listado|registro|indice|guia|ayuda|hoja|sheet|programa|seleccion)\b/;
 
 function esHojaCongregacion(nombre) {
     const n = normalizeStr(nombre);
