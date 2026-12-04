@@ -322,20 +322,24 @@ function monitorLimpiarFeed() {
 
 // ── Grafo de conexiones ───────────────────────────────────────────
 function monitorAsignacionesGrafo() {
+  const mesFiltro = monitorState.mesFiltro || '';
+
   const propias = (monitorState.assignments || [])
     .filter(a => a && a.origen && a.destino)
+    .filter(a => !mesFiltro || (a.mes || '').toLowerCase() === mesFiltro.toLowerCase())
     .map(a => ({
       origen: String(a.origen), destino: String(a.destino),
-      nombre: a.nombre || '', tema: a.tema || '', fecha: a.fecha || a.fechaStr || ''
+      nombre: a.nombre || '', tema: a.tema || '', fecha: a.fecha || a.fechaStr || '', mes: a.mes || ''
     }));
   if (propias.length) return propias;
 
   // Respaldo: lo que la app ya tenga cargado
   return (typeof allAssignments !== 'undefined' && Array.isArray(allAssignments) ? allAssignments : [])
     .filter(a => a && a.origen && a.destino)
+    .filter(a => !mesFiltro || (a.mes || '').toLowerCase() === mesFiltro.toLowerCase())
     .map(a => ({
       origen: String(a.origen), destino: String(a.destino),
-      nombre: a.nombre || '', tema: a.temaNum || '', fecha: monitorNormalizarFecha(a.fecha)
+      nombre: a.nombre || '', tema: a.temaNum || '', fecha: monitorNormalizarFecha(a.fecha), mes: a.mes || ''
     }));
 }
 
@@ -547,6 +551,31 @@ function monitorFechaCorta(fecha) {
   return f.replace(/^[^,]+,\s*/, '');
 }
 
+// Resalta/quita resaltado de una arista origen→destino
+function monitorResaltarArista(origen, destino, resaltar) {
+  const layer = document.getElementById('monitor-graph-layer');
+  if (!layer) return;
+  const grupos = layer.querySelectorAll('.monitor-edge-group');
+  grupos.forEach(g => {
+    const title = g.querySelector('title');
+    if (!title) return;
+    const txt = title.textContent;
+    const match = txt.match(/^(.+?)\s*→\s*(.+?)\s*·/);
+    if (match && match[1] === origen && match[2] === destino) {
+      const edge = g.querySelector('.monitor-edge');
+      if (edge) {
+        if (resaltar) edge.classList.add('is-hover-highlight');
+        else edge.classList.remove('is-hover-highlight');
+      }
+      const arrow = g.querySelector('.monitor-arrow');
+      if (arrow) {
+        if (resaltar) arrow.classList.add('is-hover-highlight');
+        else arrow.classList.remove('is-hover-highlight');
+      }
+    }
+  });
+}
+
 // Tarjeta que se abre junto a la congregación seleccionada
 function monitorRenderDetalleNodo() {
   const pop = document.getElementById('monitor-node-pop');
@@ -577,10 +606,14 @@ function monitorRenderDetalleNodo() {
       monitorFechaCorta(a.fecha),
       a.hora || ''
     ].filter(Boolean).join(' · ');
-    return `<div class="monitor-pop-item">
+    const origen = salida ? sel : otro;
+    const destino = salida ? otro : sel;
+    // Usamos data-atributos para identificar la arista al hacer hover
+    const dataAttr = `data-arista-origen="${escHtml(origen)}" data-arista-destino="${escHtml(destino)}"`;
+    return `<div class="monitor-pop-item" ${dataAttr}>
       <span class="monitor-pop-dir ${salida ? 'out' : 'in'}">${salida ? '→' : '←'}</span>
       <div class="monitor-pop-info">
-        <div class="monitor-pop-name">${escHtml(a.nombre || '—')}${rol ? `<span class="monitor-pop-role">${escHtml(rol)}</span>` : ''}</div>
+        <div class="monitor-pop-name" ${dataAttr}>${escHtml(a.nombre || '—')}${rol ? `<span class="monitor-pop-role">${escHtml(rol)}</span>` : ''}</div>
         <div class="monitor-pop-meta">${escHtml(meta)}</div>
       </div>
     </div>`;
@@ -606,6 +639,20 @@ function monitorRenderDetalleNodo() {
       </div>` : ''}
       ${!asigs.length ? '<div class="monitor-empty monitor-empty--slim">Todavía no hay discursantes asignados.</div>' : ''}
     </div>`;
+
+  // Añadir listeners de hover a los nombres de discursantes
+  pop.querySelectorAll('.monitor-pop-name').forEach(el => {
+    el.addEventListener('mouseenter', () => {
+      const origen = el.getAttribute('data-arista-origen');
+      const destino = el.getAttribute('data-arista-destino');
+      if (origen && destino) monitorResaltarArista(origen, destino, true);
+    });
+    el.addEventListener('mouseleave', () => {
+      const origen = el.getAttribute('data-arista-origen');
+      const destino = el.getAttribute('data-arista-destino');
+      if (origen && destino) monitorResaltarArista(origen, destino, false);
+    });
+  });
 
   pop.style.display = 'flex';
 }

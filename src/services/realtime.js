@@ -38,7 +38,8 @@ window.monitorState = {
   graphEdges: null,    // aristas ya dibujadas (para animar las nuevas)
   graphCongs: null,    // nodos ya dibujados (para animar los nuevos)
   zoom: { k: 1, x: 0, y: 0 },
-  localKeys: null      // último snapshot de allAssignments (eventos locales)
+  localKeys: null,     // último snapshot de allAssignments (eventos locales)
+  mesFiltro: ''        // filtro de mes activo ('' = todos)
 };
 
 try {
@@ -371,6 +372,11 @@ function monitorForzarLectura() {
   return monitorLeer(true);
 }
 
+function monitorSetMesFiltro(mes) {
+  monitorState.mesFiltro = mes || '';
+  if (typeof monitorRender === 'function') monitorRender();
+}
+
 // ── Eventos de la propia app (registro desde esta pestaña) ─────────
 function monitorVigilarLocales() {
   const lista = window.allAssignments;
@@ -445,6 +451,7 @@ Object.assign(window, {
   monitorSetIntervalMs,
   monitorToggleLive,
   monitorForzarLectura,
+  monitorSetMesFiltro,
   monitorStartLocalWatch,
   monitorStopLocalWatch,
   monitorVigilarLocales

@@ -31,6 +31,27 @@ export default function MonitorView() {
             <option value="30000">Cada 30 s</option>
             <option value="60000">Cada 60 s</option>
           </select>
+          <select
+            id="monitor-mes-filtro"
+            className="filter-select monitor-mes-filtro"
+            defaultValue=""
+            title="Filtrar por mes"
+            onChange={(event) => monitorSetMesFiltro(event.target.value)}
+          >
+            <option value="">Todos los meses</option>
+            <option value="Enero">Enero</option>
+            <option value="Febrero">Febrero</option>
+            <option value="Marzo">Marzo</option>
+            <option value="Abril">Abril</option>
+            <option value="Mayo">Mayo</option>
+            <option value="Junio">Junio</option>
+            <option value="Julio">Julio</option>
+            <option value="Agosto">Agosto</option>
+            <option value="Septiembre">Septiembre</option>
+            <option value="Octubre">Octubre</option>
+            <option value="Noviembre">Noviembre</option>
+            <option value="Diciembre">Diciembre</option>
+          </select>
           <button id="monitor-refresh-btn" className="monitor-btn" onClick={() => monitorForzarLectura()}>↻ Actualizar</button>
         </div>
       </div>

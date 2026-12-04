@@ -466,6 +466,19 @@
   filter: drop-shadow(0 0 4px currentColor);
 }
 
+/* Resaltado de arista al hacer hover sobre el nombre del discursante */
+.monitor-edge.is-hover-highlight {
+  stroke-width: 5 !important;
+  opacity: 1 !important;
+  filter: drop-shadow(0 0 8px currentColor);
+  transition: stroke-width 0.15s ease, opacity 0.15s ease, filter 0.15s ease;
+}
+
+.monitor-arrow.is-hover-highlight {
+  filter: drop-shadow(0 0 6px currentColor);
+  transition: filter 0.15s ease;
+}
+
 /* Pantalla completa del mapa */
 .monitor-card:fullscreen {
   display: flex;
