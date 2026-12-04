@@ -19,6 +19,7 @@ import '@/styles/15-design-v2.css';
 import '@/styles/16-design-v3.css';
 import '@/styles/17-recordatorio.css';
 import '@/styles/18-design-v4.css';
+import '@/styles/19-monitor.css';
 import '@/app/overrides.css';
 
 export const metadata = {

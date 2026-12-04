@@ -16,6 +16,7 @@ import EstadisticasView from './views/EstadisticasView';
 import EditorView from './views/EditorView';
 import DashboardView from './views/DashboardView';
 import MonthsView from './views/MonthsView';
+import MonitorView from './views/MonitorView';
 import RegToast from './views/RegToast';
 import CalendarioView from './views/CalendarioView';
 import EventoModal from './modals/EventoModal';
@@ -49,6 +50,7 @@ export default function AppShell() {
         <EditorView />
         <DashboardView />
         <MonthsView />
+        <MonitorView />
         <RegToast />
         <CalendarioView />
         <EventoModal />

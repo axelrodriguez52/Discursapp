@@ -55,7 +55,7 @@ async function cargarDesdeGoogleSheets() {
         const sheetTitles = sheets
             .filter(s => s?.properties?.title)
             .map(s => s.properties.title.toString().trim())
-            .filter(t => t && !['Formato Master', 'Contactos', 'MÁSTER', 'Master'].includes(t));
+            .filter(t => t && !t.startsWith('_') && !['Formato Master', 'Contactos', 'MÁSTER', 'Master'].includes(t));
 
         // Registrar hojas y sheetIds inmediatamente
         for (const sheet of sheets) {

@@ -49,6 +49,10 @@ function switchTab(target) {
         target = 'aguayo';
     }
 
+    // Monitor: detener el polling al salir; presencia en todas las vistas
+    if (target !== 'monitor' && typeof monitorOnLeave === 'function') monitorOnLeave();
+    if (typeof presenceSetView === 'function') presenceSetView(target);
+
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === target));
 
     // Actualizar etiqueta visible en el botón del menú
@@ -62,6 +66,8 @@ function switchTab(target) {
     document.querySelectorAll('.view-section').forEach(s => s.classList.remove('active'));
     const next = document.getElementById('view-' + target);
     next.classList.add('active');
+    
+    if (target === 'monitor' && typeof monitorOnEnter === 'function') monitorOnEnter();
     
     if (prev && next && prev !== next && typeof G !== 'undefined' && typeof gsap !== 'undefined') {
         G.tabSwitch(prev, next);

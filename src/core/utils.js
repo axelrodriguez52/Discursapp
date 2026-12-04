@@ -198,6 +198,8 @@ const HOJAS_NO_CONGREGACION_RE = /^(base|buscador|catalogo|control|contactos|ins
 function esHojaCongregacion(nombre) {
     const n = normalizeStr(nombre);
     if (!n) return false;
+    // Hojas internas (p. ej. _MONITOR de presencia): nunca son congregaciones
+    if (nombre.toString().trim().startsWith('_')) return false;
     if (HOJAS_NO_CONGREGACION.has(n)) return false;
     if (HOJAS_NO_CONGREGACION_RE.test(n)) return false;
     return true;

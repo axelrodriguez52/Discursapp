@@ -16,6 +16,8 @@ import '@/src/core/utils.js';
 import '@/src/core/files.js';
 import '@/src/ui/toast.js';
 import '@/src/ui/navigation.js';
+import '@/src/services/presence.js';
+import '@/src/services/realtime.js';
 import '@/src/services/google.js';
 import '@/src/services/sheets.js';
 import '@/src/services/excel.js';
@@ -33,6 +35,7 @@ import '@/src/views/visitas.js';
 import '@/src/views/estadisticas.js';
 import '@/src/views/calendar.js';
 import '@/src/views/recordatorio.js';
+import '@/src/views/monitor.js';
 import '@/src/ui/speaker-modal.js';
 import '@/src/core/render-scheduler.js';
 
@@ -47,6 +50,13 @@ export function boot() {
 
   if (typeof pdfjsLib !== 'undefined') {
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
+  }
+
+  // Presencia de usuarios para el Monitor (pestañas abiertas de la app)
+  try {
+    if (typeof presenceStart === 'function') presenceStart();
+  } catch (e) {
+    console.warn('No se pudo iniciar la presencia del monitor:', e);
   }
 
   // ── Listeners de los inputs de archivo ──────────────────────────────
