@@ -6,7 +6,7 @@ function poblarMatrizCongSelector() {
     const sel = document.getElementById('matriz-cong-selector');
     const guardado = localStorage.getItem(MATRIZ_KEY) || '';
     sel.innerHTML = '<option value="">— Sin seleccionar —</option>' +
-        Array.from(registeredCongs).sort().map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+        congsParaSelector().sort().map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
     if (guardado && registeredCongs.has(guardado)) {
         sel.value = guardado;
         matrizCong = guardado;

@@ -45,11 +45,11 @@ function processExcelRaw(buf) {
     workbook.SheetNames.forEach(sn => {
         // Solo saltar las pestañas de formato/estructura, nunca "Circuito 16"
         if (['Formato Master','Contactos','MÁSTER','Master'].includes(sn)) return;
-        registeredCongs.add(sn.toString().trim());
+        if (esHojaCongregacion(sn)) registeredCongs.add(sn.toString().trim());
         parseBlockSheet(XLSX.utils.sheet_to_json(workbook.Sheets[sn], { header: 1 }), sn.toString().trim());
     });
     
-    document.getElementById('aguayo-origin-selector').innerHTML = '<option value="TODOS">— Todos los orígenes —</option>' + Array.from(registeredCongs).sort().map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+    document.getElementById('aguayo-origin-selector').innerHTML = '<option value="TODOS">— Todos los orígenes —</option>' + congsParaSelector().sort().map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
     document.getElementById('aguayo-dest-selector').innerHTML = '<option value="TODOS">— Todos los destinos —</option>' + Array.from(destinationCongs).sort().map(d => `<option value="${escHtml(d)}">${escHtml(d)}</option>`).join('');
     document.getElementById('visitas-cong-selector').innerHTML = '<option value="">— Seleccione Congregación —</option>' + Array.from(destinationCongs).sort().map(d => `<option value="${escHtml(d)}">${escHtml(d)}</option>`).join('');
     poblarCalCongFilter();

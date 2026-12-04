@@ -62,7 +62,9 @@ async function cargarDesdeGoogleSheets() {
             if (!sheet?.properties?.title) continue;
             const t = sheet.properties.title.toString().trim();
             if (t && !['Formato Master', 'Contactos', 'MÁSTER', 'Master'].includes(t)) {
-                registeredCongs.add(t);
+                // Solo las congregaciones entran en el registro; las hojas
+                // auxiliares (catálogos, controles…) se cargan pero no se listan.
+                if (esHojaCongregacion(t)) registeredCongs.add(t);
                 sheetIdMap[t] = sheet.properties.sheetId;
             }
         }
@@ -142,7 +144,7 @@ async function cargarDesdeGoogleSheets() {
         _cacheDirty = true;
 
         // 5. Repoblar y refrescar componentes relacionales de la UI
-document.getElementById('aguayo-origin-selector').innerHTML = '<option value="TODOS">— Todos los orígenes —</option>' + Array.from(registeredCongs).sort().map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+document.getElementById('aguayo-origin-selector').innerHTML = '<option value="TODOS">— Todos los orígenes —</option>' + congsParaSelector().sort().map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
         document.getElementById('aguayo-dest-selector').innerHTML = '<option value="TODOS">— Todos los destinos —</option>' + Array.from(destinationCongs).sort().map(d => `<option value="${escHtml(d)}">${escHtml(d)}</option>`).join('');
         document.getElementById('visitas-cong-selector').innerHTML = '<option value="">— Seleccione Congregación —</option>' + Array.from(destinationCongs).sort().map(d => `<option value="${escHtml(d)}">${escHtml(d)}</option>`).join('');
         poblarCalCongFilter();

@@ -183,6 +183,34 @@ function escHtml(s) { if(s==null) return '—'; return s.toString().replace(/&/g
 // la cadena y ejecuta codigo (XSS almacenado desde Google Sheets).
 function escJs(s) { if(s==null) return ''; return s.toString().replace(/&/g,'&amp;').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/"/g,'\\"').replace(/`/g,'\\`').replace(/\$/g,'\\$').replace(/\n/g,'\\n').replace(/\r/g,'\\r').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029'); }
 
+// ── ¿La pestaña del libro es una congregación? ─────────────────
+// El libro de cálculo tiene hojas auxiliares (catálogos, bases de consulta,
+// controles, etc.) que NO son congregaciones y no deben aparecer en los
+// selectores de la app. Se comparan sin acentos y en minúsculas.
+const HOJAS_NO_CONGREGACION = new Set([
+    'base de consulta', 'buscador de bosquejos', 'catalogo de bosquejos y canticos',
+    'catalogo de consulta', 'catalogo de bosquejos', 'control de seleccion',
+    'contactos', 'formato master', 'master', 'matriz', 'matriz de congregaciones',
+    'instrucciones', 'configuracion', 'resumen', 'listado', 'datos', 'plantilla'
+]);
+const HOJAS_NO_CONGREGACION_RE = /^(base|buscador|catalogo|control|contactos|instrucciones|configuracion|ajustes|resumen|matriz|formato|plantilla|datos|listado|registro|indice|guia|ayuda|hoja|sheet)\b/;
+
+function esHojaCongregacion(nombre) {
+    const n = normalizeStr(nombre);
+    if (!n) return false;
+    if (HOJAS_NO_CONGREGACION.has(n)) return false;
+    if (HOJAS_NO_CONGREGACION_RE.test(n)) return false;
+    return true;
+}
+
+// Lista de congregaciones para los selectores: filtra hojas auxiliares.
+// Si el filtro dejara la lista vacía (libro atípico), devuelve la original.
+function congsParaSelector() {
+    const todas = Array.from(registeredCongs);
+    const congs = todas.filter(esHojaCongregacion);
+    return congs.length ? congs : todas;
+}
+
 // ══════════════════════════════════════════════════════════════
 //  MEJORAS v2 — Debounce · Sort · CSV · Undo · Progreso
 // ══════════════════════════════════════════════════════════════
@@ -211,5 +239,7 @@ Object.assign(window, {
   parseStringToDate,
   escHtml,
   escJs,
+  esHojaCongregacion,
+  congsParaSelector,
   debounce,
 });

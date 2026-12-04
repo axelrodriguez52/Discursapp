@@ -107,7 +107,7 @@ function selectRegTema(t) {
 
 function poblarCongsDestino() {
     const sel = document.getElementById('reg-cong');
-    const todas = Array.from(registeredCongs).sort();
+    const todas = congsParaSelector().sort();
     sel.innerHTML = '<option value="">— Selecciona congregación —</option>' +
         todas.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
 }
