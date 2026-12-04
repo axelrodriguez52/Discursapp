@@ -603,57 +603,6 @@ function monitorRenderDetalleNodo() {
     </div>`;
 
   pop.style.display = 'flex';
-  monitorColocarPopover();
-}
-
-// Coloca la tarjeta junto al nodo (siguiendo zoom, paneo y pantalla completa)
-function monitorColocarPopover() {
-  const pop = document.getElementById('monitor-node-pop');
-  const wrap = document.querySelector('.monitor-graph-wrap');
-  const layer = document.getElementById('monitor-graph-layer');
-  const svg = document.getElementById('monitor-graph');
-  if (!pop || !wrap || !layer || !svg) return;
-  if (pop.style.display === 'none') return;
-
-  const sel = monitorState.selected;
-  const p = sel && monitorState.pos && monitorState.pos[sel];
-  if (!p) {
-    pop.style.display = 'none';
-    return;
-  }
-
-  const ctm = layer.getScreenCTM();
-  if (!ctm) return;
-
-  const punto = svg.createSVGPoint();
-  punto.x = p.x;
-  punto.y = p.y;
-  const pantalla = punto.matrixTransform(ctm);
-  const wr = wrap.getBoundingClientRect();
-  const cx = pantalla.x - wr.left;
-  const cy = pantalla.y - wr.top;
-  const escala = Math.hypot(ctm.a, ctm.b) || 1;
-  const rPx = ((monitorState.radios && monitorState.radios[sel]) || 24) * escala;
-
-  pop.style.visibility = 'hidden';
-  pop.style.left = '0px';
-  pop.style.top = '0px';
-  const pw = pop.offsetWidth || 290;
-  const ph = pop.offsetHeight || 260;
-  const margen = 10;
-
-  let left = cx + rPx + 14;
-  if (left + pw > wr.width - margen) left = cx - rPx - 14 - pw;
-  const maxLeft = Math.max(margen, wr.width - pw - margen);
-  left = Math.max(margen, Math.min(maxLeft, left));
-
-  let top = cy - ph / 2;
-  const maxTop = Math.max(margen, wr.height - ph - margen);
-  top = Math.max(margen, Math.min(maxTop, top));
-
-  pop.style.left = left.toFixed(1) + 'px';
-  pop.style.top = top.toFixed(1) + 'px';
-  pop.style.visibility = '';
 }
 
 function monitorToggleFullscreen() {
@@ -687,7 +636,6 @@ function monitorAplicarZoom() {
   if (!layer) return;
   const z = monitorState.zoom || { k: 1, x: 0, y: 0 };
   layer.setAttribute('transform', `translate(${z.x.toFixed(2)} ${z.y.toFixed(2)}) scale(${z.k.toFixed(3)})`);
-  monitorColocarPopover();
 }
 
 function monitorZoomGrafo(factor, evt) {
@@ -732,13 +680,9 @@ function monitorBindGrafo() {
     monitorSeleccionarNodo('');
   });
 
-  // La tarjeta junto al nodo sigue al zoom, al tamaño de la ventana y a
-  // la pantalla completa.
-  window.addEventListener('resize', () => monitorColocarPopover());
   document.addEventListener('fullscreenchange', () => {
     const btn = document.getElementById('monitor-full-btn');
     if (btn) btn.textContent = document.fullscreenElement ? '⤢' : '⛶';
-    setTimeout(() => monitorColocarPopover(), 120);
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && monitorEstaActivo() && monitorState.selected && !document.fullscreenElement) {
@@ -824,7 +768,6 @@ Object.assign(window, {
   monitorRenderGrafo,
   monitorRenderDetalleNodo,
   monitorSeleccionarNodo,
-  monitorColocarPopover,
   monitorToggleFullscreen,
   monitorZoomGrafo,
   monitorResetZoom,

@@ -212,8 +212,16 @@
 .monitor-clear { margin-left: auto; }
 
 /* ── Grafo ─────────────────────────────────────────────────────── */
+.monitor-graph-body {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+}
+
 .monitor-graph-wrap {
   position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
   height: clamp(340px, 58vh, 700px);
   border-radius: var(--radius-sm);
   overflow: hidden;
@@ -318,19 +326,16 @@
   pointer-events: none;
 }
 
-/* ── Tarjeta del nodo (se abre al hacer clic) ──────────────────── */
+/* ── Panel del nodo (se abre al hacer clic, junto al mapa) ─────── */
 .monitor-node-pop {
-  position: absolute;
-  z-index: 6;
   display: flex;
   flex-direction: column;
-  width: min(300px, calc(100% - 20px));
-  max-height: calc(100% - 20px);
+  flex: 0 0 300px;
+  width: 300px;
+  min-width: 0;
   border-radius: 12px;
   border: 1px solid var(--border-hi);
-  background: color-mix(in srgb, var(--bg-card) 94%, transparent);
-  backdrop-filter: blur(10px);
-  box-shadow: var(--shadow-md);
+  background: var(--bg-card-alt);
   overflow: hidden;
   animation: monitorPopIn 0.18s var(--ease);
 }
@@ -382,11 +387,14 @@
 .monitor-icon-btn:hover { color: var(--danger); border-color: var(--danger); }
 
 .monitor-pop-body {
+  flex: 1;
+  min-height: 0;
   padding: 8px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  overscroll-behavior: contain;
 }
 
 .monitor-pop-sec-title {
@@ -469,13 +477,31 @@
   background: var(--bg-app);
 }
 
+.monitor-card:fullscreen .monitor-graph-body {
+  flex: 1;
+  min-height: 0;
+}
+
 .monitor-card:fullscreen .monitor-graph-wrap {
   flex: 1;
   height: auto;
   min-height: 0;
 }
 
+.monitor-card:fullscreen .monitor-node-pop { flex-basis: 340px; width: 340px; }
+
 .monitor-card:fullscreen #monitor-graph { height: 100%; }
+
+/* En pantallas estrechas el panel pasa debajo del mapa */
+@media (max-width: 720px) {
+  .monitor-graph-body { flex-direction: column; }
+  .monitor-node-pop {
+    flex: none;
+    width: 100%;
+    max-height: 280px;
+  }
+  .monitor-graph-wrap { height: clamp(280px, 45vh, 460px); }
+}
 
 /* ── Feed ──────────────────────────────────────────────────────── */
 .monitor-feed {

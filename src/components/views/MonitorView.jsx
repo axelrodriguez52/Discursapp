@@ -54,18 +54,20 @@ export default function MonitorView() {
                 <button id="monitor-full-btn" type="button" title="Ver a pantalla completa" onClick={() => monitorToggleFullscreen()}>⛶</button>
               </div>
             </div>
-            <div className="monitor-graph-wrap">
-              <svg
-                id="monitor-graph"
-                viewBox="0 0 1040 680"
-                preserveAspectRatio="xMidYMid meet"
-                role="img"
-                aria-label="Red de asignaciones entre congregaciones"
-              >
-                <g id="monitor-graph-layer"></g>
-              </svg>
-              <div id="monitor-graph-empty" className="monitor-empty" style={{ display: 'none' }}>
-                Sincroniza Google Sheets para dibujar la red de asignaciones.
+            <div className="monitor-graph-body">
+              <div className="monitor-graph-wrap">
+                <svg
+                  id="monitor-graph"
+                  viewBox="0 0 1040 680"
+                  preserveAspectRatio="xMidYMid meet"
+                  role="img"
+                  aria-label="Red de asignaciones entre congregaciones"
+                >
+                  <g id="monitor-graph-layer"></g>
+                </svg>
+                <div id="monitor-graph-empty" className="monitor-empty" style={{ display: 'none' }}>
+                  Sincroniza Google Sheets para dibujar la red de asignaciones.
+                </div>
               </div>
               <div id="monitor-node-pop" className="monitor-node-pop" style={{ display: 'none' }}></div>
             </div>
