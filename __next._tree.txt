@@ -1,0 +1,5 @@
+:HL["/Discursapp/_next/static/chunks/1z9i_18ykwkx9.css","style"]
+:HL["/Discursapp/_next/static/chunks/3_kp0e3pn15r4.css","style"]
+:HL["https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap","style"]
+1:[["children",{"s":"__PAGE__","h":160}]]
+0:{"b":"aB2fmdx1_gJK-ou7E_tBj","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
