@@ -471,11 +471,16 @@ function monitorRenderGrafo() {
 
   // Nodos
   const radios = {};
+  const totales = congs.map(c => (grado[c] || { out: 0, in: 0 }).out + (grado[c] || { out: 0, in: 0 }).in);
+  const maxTotal = Math.max(...totales, 1);
+  const MIN_R = 16;
+  const MAX_R = 38;
   svg += '<g class="monitor-nodes">';
   congs.forEach(c => {
     const p = pos[c];
     const gr = grado[c] || { out: 0, in: 0 };
-    const radio = 22 + Math.min(13, Math.log2(gr.out + gr.in + 1) * 4);
+    const total = gr.out + gr.in;
+    const radio = MIN_R + (MAX_R - MIN_R) * (total / maxTotal);
     radios[c] = radio;
     const activa = esActiva(c);
     const esSel = sel === c;
