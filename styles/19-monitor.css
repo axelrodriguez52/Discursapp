@@ -211,17 +211,16 @@
 
 .monitor-clear { margin-left: auto; }
 
-/* ── Grafo (estilo red neuronal / Obsidian) ────────────────────── */
+/* ── Grafo ─────────────────────────────────────────────────────── */
 .monitor-graph-wrap {
   position: relative;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   overflow: hidden;
   background:
-    radial-gradient(circle at 50% 42%, #191e2c 0%, #101320 46%, #08090e 100%);
-  border: 1px solid rgba(140, 155, 190, 0.16);
-  box-shadow:
-    inset 0 0 70px rgba(0, 0, 0, 0.55),
-    inset 0 0 2px rgba(150, 170, 210, 0.25);
+    radial-gradient(circle at 50% 50%, var(--accent-dim) 0%, transparent 62%),
+    repeating-linear-gradient(0deg, transparent, transparent 39px, var(--border) 40px),
+    repeating-linear-gradient(90deg, transparent, transparent 39px, var(--border) 40px);
+  border: 1px solid var(--border);
   touch-action: pan-y;
 }
 
@@ -236,24 +235,29 @@
 
 #monitor-graph.is-panning { cursor: grabbing; }
 
+.monitor-grid-lines circle,
+.monitor-grid-lines line {
+  fill: none;
+  stroke: var(--border-hi);
+  stroke-width: 1;
+  stroke-dasharray: 3 7;
+}
+
 .monitor-edge {
   fill: none;
-  opacity: 0.2;
+  opacity: 0.55;
   stroke-linecap: round;
-  transition: opacity 0.25s var(--ease), stroke-width 0.25s var(--ease);
+  transition: opacity 0.25s var(--ease);
 }
 
-.monitor-edge-group.is-focus .monitor-edge {
-  opacity: 0.85;
-  stroke-width: 2.1;
-}
+.monitor-edge-group:hover .monitor-edge { opacity: 1; }
 
-.monitor-edge-group.is-dim { opacity: 0.09; }
+.monitor-edge-group.is-dim { opacity: 0.1; }
 
 .monitor-edge.is-hot {
-  stroke-dasharray: 4 8;
-  animation: monitorFlow 1.1s linear infinite;
-  opacity: 0.85;
+  stroke-dasharray: 5 7;
+  animation: monitorFlow 0.9s linear infinite;
+  opacity: 0.95;
 }
 
 .monitor-edge-hit {
@@ -263,70 +267,46 @@
   pointer-events: stroke;
 }
 
-.monitor-arrow {
-  opacity: 0.3;
-  pointer-events: none;
-  transition: opacity 0.25s var(--ease);
-}
+.monitor-arrow { opacity: 0.85; pointer-events: none; }
 
-.monitor-edge-group.is-focus .monitor-arrow { opacity: 0.9; }
-.monitor-edge-group.is-dim .monitor-arrow { opacity: 0.1; }
-
-.monitor-node {
-  cursor: pointer;
-  transition: opacity 0.25s var(--ease);
-}
-
-.monitor-node-glow {
-  pointer-events: none;
-  transition: fill-opacity 0.25s var(--ease);
-}
+.monitor-node { cursor: pointer; }
 
 .monitor-node-bg {
-  stroke: rgba(255, 255, 255, 0.55);
-  stroke-width: 0.7;
-  transition: stroke 0.2s var(--ease), stroke-width 0.2s var(--ease);
+  transition: fill-opacity 0.2s var(--ease), filter 0.2s var(--ease);
 }
 
-.monitor-node:hover .monitor-node-bg,
-.monitor-node.is-focus .monitor-node-bg {
-  stroke: rgba(255, 255, 255, 0.92);
-  stroke-width: 1.2;
-}
+.monitor-node:hover .monitor-node-bg { fill-opacity: 0.3; }
 
-.monitor-node:hover .monitor-node-glow,
-.monitor-node.is-focus .monitor-node-glow { fill-opacity: 0.34; }
-
-.monitor-node.is-dim { opacity: 0.16; }
+.monitor-node.is-dim { opacity: 0.22; }
 
 .monitor-node.is-selected .monitor-node-bg {
-  stroke: #ffffff;
-  stroke-width: 1.8;
+  fill-opacity: 0.34;
+  stroke-width: 3.5;
+  filter: drop-shadow(0 0 10px currentColor);
 }
 
-.monitor-node.is-selected .monitor-node-glow { fill-opacity: 0.45; }
+.monitor-node-initials {
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+}
 
 .monitor-node-label {
-  font-weight: 500;
-  font-size: 10.5px;
-  letter-spacing: 0.1px;
-  fill: #cfd7e8;
-  opacity: 0.6;
+  font-weight: 600;
+  fill: var(--text-1);
   pointer-events: none;
   paint-order: stroke;
-  stroke: rgba(8, 9, 14, 0.9);
+  stroke: var(--bg-app);
   stroke-width: 3px;
   stroke-linejoin: round;
-  transition: opacity 0.2s var(--ease), fill 0.2s var(--ease);
 }
 
-.monitor-node.is-focus .monitor-node-label,
-.monitor-node.is-selected .monitor-node-label {
-  opacity: 1;
-  fill: #f2f5fc;
+.monitor-node-badge {
+  fill: var(--text-1);
+  font-weight: 800;
+  opacity: 0.85;
+  pointer-events: none;
 }
-
-.monitor-node.is-dim .monitor-node-label { opacity: 0.18; }
 
 .monitor-node-halo {
   animation: monitorHalo 2.4s ease-out infinite;

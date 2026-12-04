@@ -33,9 +33,6 @@ window.monitorState = {
   firstSnapshot: true,
   dedup: {},           // clave suave -> timestamp (evita duplicados app/hoja)
   selected: '',        // congregación seleccionada en el grafo
-  hover: '',           // congregación bajo el puntero en el grafo
-  adj: {},             // congregación -> Set(vecinas) para resaltar el foco
-  layout: null,        // posiciones del grafo de fuerzas (se reutilizan)
   zoom: { k: 1, x: 0, y: 0 },
   localKeys: null      // último snapshot de allAssignments (eventos locales)
 };

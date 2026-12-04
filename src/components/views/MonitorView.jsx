@@ -46,7 +46,7 @@ export default function MonitorView() {
           <div className="monitor-card">
             <div className="monitor-card-head">
               <h4>Red de asignaciones</h4>
-              <span className="monitor-legend">tamaño = conexiones · ratón para enfocar · clic para fijar</span>
+              <span className="monitor-legend">origen → destino · grosor = nº de envíos</span>
               <div className="monitor-graph-tools">
                 <button type="button" title="Acercar" onClick={() => monitorZoomGrafo(1.2)}>+</button>
                 <button type="button" title="Alejar" onClick={() => monitorZoomGrafo(1 / 1.2)}>−</button>
