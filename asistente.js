@@ -23,6 +23,85 @@
    'anciano ancianos siervo siervos ministerial ministeriales hoy ahora semana pasado pasados ultimo ultimos proxima agenda calendario salida salidas visita visitas va vienen viene habla hablan ' +
    'todos todas todo toda puede pueden puedo hacer cuanto total resumen nota notas anotacion anotaciones observacion observaciones adicional adicionales verificar revisar ficha').split(' ').forEach(function (w) { STOP[w] = 1; });
 
+  var DIAS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
+  MESES.forEach(function (m) { STOP[clean(m)] = 1; }); DIAS.forEach(function (d) { STOP[d] = 1; STOP[d + 's'] = 1; });
+  var MES_ALT = MESES.map(clean).concat(['setiembre']).join('|');
+  var ACT = /(no (puede|podra|estara|disponible|asist|viaj)|ocupad|trabaj|viaj|evento|actividad|reunion|asamblea|congreso|boda|cita\b|compromiso|cumple|ausente|fuera|vacacion|examen|hospital|operacion|cirug|turno|guardia|clase|visita|salida|pautad|programad)/;
+  function plain(s) { return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+  function mkDate(y, m, d) { var x = new Date(y, m, d); return (x.getMonth() === m && x.getDate() === d) ? x : null; }
+  function sameDay(a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
+  function isoDay(d) { function z(n) { return (n < 10 ? '0' : '') + n; } return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); }
+  function monthIdx(w) { w = clean(w); if (w === 'setiembre') w = 'septiembre'; for (var i = 0; i < 12; i++) if (clean(MESES[i]) === w) return i; return -1; }
+  function fmtLong(d) { try { return d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); } catch (e) { return d.toDateString(); } }
+  function detectDate(p) {
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var Y = today.getFullYear(), m;
+    function infer(mi, d, yy) { var dt = mkDate(yy || Y, mi, d); if (!dt) return null; if (!yy && dt < today) dt = mkDate(Y + 1, mi, d); return dt; }
+    for (var i = 0; i < 12; i++) {
+      m = p.match(new RegExp('\\b(\\d{1,2})\\s*(?:de\\s+)?' + clean(MESES[i]) + '(?:\\s*(?:de|del)?\\s*(\\d{4}))?'));
+      if (m) { var r = infer(i, +m[1], m[2] ? +m[2] : 0); if (r) return r; }
+    }
+    m = p.match(/\b(\d{1,2})\s*[\/\-.]\s*(\d{1,2})(?:\s*[\/\-.]\s*(\d{2,4}))?(?!\d)/);
+    if (m) {
+      var dd = +m[1], mm = +m[2], yy = m[3] ? (+m[3] < 100 ? 2000 + (+m[3]) : +m[3]) : 0;
+      if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) { var r2 = infer(mm - 1, dd, yy); if (r2) return r2; }
+    }
+    if (/\bhoy\b/.test(p)) return today;
+    if (/\bmanana\b/.test(p)) { var t = new Date(today); t.setDate(t.getDate() + 1); return t; }
+    for (var k = 0; k < 7; k++) {
+      if (new RegExp('\\b' + DIAS[k] + '\\b').test(p)) {
+        var t2 = new Date(today), diff = (k - t2.getDay() + 7) % 7;
+        if (/\bproxim[oa]\b/.test(p) && diff === 0) diff = 7;
+        t2.setDate(t2.getDate() + diff); return t2;
+      }
+    }
+    return null;
+  }
+  function segsOf(n) { return String(n == null ? '' : n).split(/\r?\n|;|\.(?=\s|$)/).map(function (t) { return t.trim(); }).filter(Boolean); }
+  function scanNotes(notas, date) {
+    var out = { strong: [], soft: [] };
+    if (!notas || String(notas).trim() === '—') return out;
+    var mi = date.getMonth(), d = date.getDate(), Y = date.getFullYear(), mName = clean(MESES[mi]), wd = DIAS[date.getDay()];
+    segsOf(notas).forEach(function (seg) {
+      var n = plain(seg).replace(/,/g, ' '), strong = false, other = false, m;
+      var re = new RegExp('(\\d{1,2})\\s*(?:de\\s+)?(' + MES_ALT + ')\\b', 'g');
+      while ((m = re.exec(n))) { if (monthIdx(m[2]) === mi && +m[1] === d) strong = true; else other = true; }
+      var rn = /(\d{1,2})\s*[\/\-.]\s*(\d{1,2})(?!\d)/g;
+      while ((m = rn.exec(n))) { if (+m[2] >= 1 && +m[2] <= 12 && +m[1] <= 31) { if (+m[1] === d && +m[2] === mi + 1) strong = true; else other = true; } }
+      var rg = /\bdel?\s*(\d{1,2})(?:\s*de\s*([a-z]+))?\s*(?:al?|hasta(?:\s*el)?)\s*(\d{1,2})(?:\s*de\s*([a-z]+))?/g;
+      while ((m = rg.exec(n))) {
+        var a = +m[1], b = +m[3], m1 = m[2] ? monthIdx(m[2]) : -1, m2 = m[4] ? monthIdx(m[4]) : -1;
+        if (m1 < 0 && m2 < 0) { if (new RegExp('\\b' + mName + '\\b').test(n)) { m1 = m2 = mi; } else continue; }
+        else if (m1 < 0) m1 = m2; else if (m2 < 0) m2 = m1;
+        var st = mkDate(Y, m1, a), en = mkDate(Y, m2, b);
+        if (!st || !en) continue;
+        if (en < st) en = mkDate(Y + 1, m2, b);
+        if (en && date >= st && date <= en) strong = true; else other = true;
+      }
+      if (strong) { out.strong.push(seg); return; }
+      var soft = !other && new RegExp('\\b' + mName + '\\b').test(n);
+      if (!soft && !other && new RegExp('\\b' + wd + 's?\\b').test(n) && ACT.test(n)) soft = true;
+      if (soft) out.soft.push(seg);
+    });
+    return out;
+  }
+  function notesMonth(notas, mi) {
+    if (!notas || String(notas).trim() === '—') return [];
+    var mName = clean(MESES[mi]);
+    return segsOf(notas).filter(function (seg) { return new RegExp('\\b' + mName + '\\b').test(plain(seg)); });
+  }
+  function estadoMes(s, mi) {
+    var d = s.disponibilidad || {}, r = '';
+    Object.keys(d).forEach(function (k) { if (clean(k) === clean(MESES[mi])) r = clean(d[k]); });
+    return r;
+  }
+  function eventsOn(date) {
+    var evs = [], iso = isoDay(date);
+    try { evs = typeof W.cargarEventos === 'function' ? (W.cargarEventos() || []) : []; } catch (e) {}
+    return evs.filter(function (e) { return e && e.fechaInicio && iso >= e.fechaInicio && iso <= (e.fechaFin || e.fechaInicio); });
+  }
+  function evLine(e) { return 'Evento del calendario: <b>' + esc(e.nombre) + '</b>' + (e.tipo ? ' (' + esc(e.tipo) + ')' : '') + (e.bloquea ? ' · bloquea asignaciones' : '') + (e.notas ? ' — ' + esc(e.notas) : ''); }
+
   function speakers() {
     var list = Array.isArray(W.globalSpeakers) ? W.globalSpeakers : [];
     var seen = {}, out = [];
@@ -137,6 +216,7 @@
       '<li>Disponibles: <i>«discursantes disponibles en marzo»</i>, <i>«ancianos disponibles este mes de Aguayo»</i></li>' +
       '<li>Agenda: <i>«próximos discursos»</i>, <i>«quién discursa en abril»</i>, <i>«salidas de Aguayo»</i></li>' +
       '<li>Personas: <i>«teléfono de Juan Pérez»</i>, <i>«ficha de Juan Pérez de Aguayo»</i> (con la congregación si hay nombres repetidos)</li>' +
+      '<li>Fecha concreta: <i>«¿Juan Pérez de Aguayo puede el 14 de marzo?»</i> (revisa hoja, salidas, calendario y notas), <i>«quién puede el sábado 14 de marzo»</i></li>' +
       '<li>Notas: <i>«notas de Juan Pérez de Aguayo»</i>, <i>«discursantes con notas»</i>, <i>«notas de Aguayo»</i></li>' +
       '<li>Congregaciones: <i>«encargado de Aguayo»</i>, <i>«horario de Aguayo»</i></li>' +
       '<li>Bosquejos: <i>«tema 45»</i>, <i>«quién tiene el bosquejo 45»</i></li>' +
@@ -160,7 +240,9 @@
     Object.keys(by).sort(function (a, b) { return a.localeCompare(b, 'es'); }).forEach(function (c) {
       items.push('<li class="dsa-grp">' + esc(c) + ' (' + by[c].length + ')</li>');
       by[c].sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); }).forEach(function (s) {
-        items.push('<li>' + esc(s.nombre) + (s.rol && !role ? ' <span class="dsa-dim">· ' + esc(s.rol) + '</span>' : '') + '</li>');
+        var nh = notesMonth(s.notas, mes.idx);
+        items.push('<li>' + esc(s.nombre) + (s.rol && !role ? ' <span class="dsa-dim">· ' + esc(s.rol) + '</span>' : '') + (hasNotes(s) ? ' 📝' : '') +
+          (nh.length ? '<br><span class="dsa-dim">⚠ Nota: «' + esc(nh.join(' / ')) + '»</span>' : '') + '</li>');
       });
     });
     return head + ': <b>' + list.length + '</b><ul>' + limitList(items, 45) + '</ul>';
@@ -194,8 +276,8 @@
       ? '<div class="dsa-notes"><b>Notas adicionales:</b><br>' + esc(String(s.notas).trim()).replace(/\r?\n/g, '<br>') + '</div>'
       : '<div class="dsa-dim">Sin notas adicionales.</div>';
   }
-  function pickList(cands, q, head) {
-    var id = pickSets.push({ c: cands, q: q }) - 1; pending = id;
+  function pickList(cands, q, head, ctx) {
+    var id = pickSets.push({ c: cands, q: q, ctx: ctx || {} }) - 1; pending = id;
     var items = cands.slice(0, 8).map(function (s, i) {
       var tel = s.telefono && s.telefono !== '—' ? ' · ' + esc(s.telefono) : '';
       return '<li><button type="button" class="dsa-pick" data-set="' + id + '" data-i="' + i + '">' + esc(s.nombre) + '</button> <span class="dsa-dim">· ' + esc(s.congregacion) + ' · ' + esc(s.rol || 'Anciano') + tel + '</span></li>';
@@ -206,7 +288,7 @@
     var set = pickSets[id];
     if (!set || !set.c[i]) return null;
     pending = null;
-    return { label: set.c[i].nombre + ' · ' + set.c[i].congregacion, html: ansPersona(set.c[i], set.q) };
+    return { label: set.c[i].nombre + ' · ' + set.c[i].congregacion, html: ficha(set.c[i], set.q, set.ctx) };
   }
 
   function ansPersona(s, q) {
@@ -214,8 +296,13 @@
     var wantAsig = /asign|discurs|proxim|cuando|agenda|salida/.test(q);
     var wantDisp = /disponib|libre/.test(q);
     var wantNotes = /nota|anotacion|observacion/.test(q);
+    var wantTemas = /tema|bosquejo/.test(q);
     var out = '<b>' + esc(s.nombre) + '</b> <span class="dsa-dim">· ' + esc(s.rol || 'Anciano') + ' · ' + esc(s.congregacion) + '</span><br>';
     if (wantNotes && !wantContact && !wantAsig && !wantDisp) return out + notesHtml(s);
+    if (wantTemas && !wantContact && !wantAsig && !wantDisp) {
+      var tl = (s.temas || []).map(function (t) { return Number(t); }).filter(function (t) { return !isNaN(t); }).sort(function (a, b) { return a - b; });
+      return out + 'Bosquejos (' + tl.length + '):' + (tl.length ? '<ul>' + limitList(tl.map(function (t) { return '<li>' + t + (themeTitle(t) ? ' <span class="dsa-dim">· ' + esc(themeTitle(t)) + '</span>' : '') + '</li>'; }), 30) + '</ul>' : ' ninguno.<br>') + notesHtml(s);
+    }
     var tel = telLink(s.telefono), mail = s.email && s.email !== '—' ? esc(s.email) : '';
     out += 'Teléfono: ' + (tel || '—') + (mail ? '<br>Email: ' + mail : '') + '<br>';
     if (wantContact && !wantAsig && !wantDisp) return out + notesHtml(s);
@@ -253,6 +340,91 @@
       return '<li><b>' + esc(s.nombre) + '</b> <span class="dsa-dim">· ' + esc(s.congregacion) + '</span><br>' + esc(String(s.notas).trim()).replace(/\r?\n/g, '<br>') + '</li>';
     });
     return head + ': <b>' + list.length + '</b><ul>' + limitList(items, 20) + '</ul>';
+  }
+
+  function checkDate(s, date, skipEvents) {
+    var mi = date.getMonth(), r = { hard: [], soft: [], ok: [], estado: estadoMes(s, mi) };
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    if (date < today) r.soft.push('La fecha ya pasó.');
+    if (!r.estado) r.soft.push('La hoja no tiene dato de disponibilidad para ' + esc(MESES[mi]) + '.');
+    else if (r.estado === 'disponible') r.ok.push('Hoja: disponible en ' + esc(MESES[mi]) + '.');
+    else if (r.estado === 'asignado') r.hard.push('Hoja: ya figura <b>asignado</b> en ' + esc(MESES[mi]) + '.');
+    else r.hard.push('Hoja: figura «' + esc(r.estado) + '» en ' + esc(MESES[mi]) + '.');
+    assignments().filter(function (a) { return a._date && clean(a.nombre) === clean(s.nombre) && clean(a.origen) === clean(s.congregacion); }).forEach(function (a) {
+      var diff = Math.round((a._date - date) / 864e5);
+      if (diff === 0) r.hard.push('Ya tiene un discurso ese día: → ' + esc(a.destino) + (a.temaNum ? ' (tema ' + esc(a.temaNum) + ')' : '') + '.');
+      else if (Math.abs(diff) <= 6) r.hard.push('Tiene otra salida el ' + esc(fmtDate(a._date)) + ' → ' + esc(a.destino) + ' (' + Math.abs(diff) + ' día(s) de diferencia; la app lo marca como conflicto de semana).');
+    });
+    if (!skipEvents) eventsOn(date).forEach(function (e) { (e.bloquea ? r.hard : r.soft).push(evLine(e)); });
+    var sc = scanNotes(s.notas, date);
+    sc.strong.forEach(function (t) { r.hard.push('Nota que menciona esa fecha: «' + esc(t) + '»'); });
+    sc.soft.forEach(function (t) { r.soft.push('Nota que menciona el mes o el día (verifica): «' + esc(t) + '»'); });
+    return r;
+  }
+  function verdict(r) {
+    if (r.hard.length) return '🔴 <b>No recomendable</b>';
+    if (r.soft.length) return '🟡 <b>Verificar antes de asignar</b>';
+    if (r.estado === 'disponible') return '🟢 <b>Disponible</b>, sin conflictos en la hoja, el calendario ni las notas';
+    return '🟡 <b>Verificar</b>';
+  }
+  function ansPersonaFecha(s, date) {
+    var r = checkDate(s, date);
+    var out = '<b>' + esc(s.nombre) + '</b> <span class="dsa-dim">· ' + esc(s.rol || 'Anciano') + ' · ' + esc(s.congregacion) + '</span><br>Fecha: <b>' + esc(fmtLong(date)) + '</b><br>' + verdict(r) + '<ul>';
+    r.hard.forEach(function (t) { out += '<li>🔴 ' + t + '</li>'; });
+    r.soft.forEach(function (t) { out += '<li>🟡 ' + t + '</li>'; });
+    r.ok.forEach(function (t) { out += '<li>🟢 ' + t + '</li>'; });
+    return out + '</ul>' + notesHtml(s);
+  }
+  function ansPersonaMes(s, mes) {
+    var mi = mes.idx, est = estadoMes(s, mi), hits = notesMonth(s.notas, mi);
+    var out = '<b>' + esc(s.nombre) + '</b> <span class="dsa-dim">· ' + esc(s.rol || 'Anciano') + ' · ' + esc(s.congregacion) + '</span><br>';
+    out += 'En <b>' + esc(MESES[mi]) + '</b>: ' + (est ? esc(est) : 'sin dato en la hoja') + '<br>';
+    if (hits.length) out += '<div class="dsa-notes">⚠ Las notas mencionan ' + esc(MESES[mi]) + ':<br>' + hits.map(function (t) { return '«' + esc(t) + '»'; }).join('<br>') + '</div>';
+    return out + notesHtml(s);
+  }
+  function ansDisponiblesFecha(date, cong, role) {
+    var mi = date.getMonth(), cands = speakers().filter(function (s) {
+      if (cong && clean(s.congregacion) !== clean(cong)) return false;
+      if (role && clean(s.rol).indexOf(role) < 0) return false;
+      return true;
+    });
+    var disp = cands.filter(function (s) { return estadoMes(s, mi) === 'disponible'; });
+    var head = 'Disponibilidad el <b>' + esc(fmtLong(date)) + '</b>' + (cong ? ' · ' + esc(cong) : '') + (role ? ' · ' + (role === 'anciano' ? 'ancianos' : 'siervos ministeriales') : '') + '<br>';
+    var evs = eventsOn(date);
+    evs.forEach(function (e) { head += '⚠ ' + evLine(e) + '<br>'; });
+    if (!disp.length) return head + 'Nadie figura como disponible en ' + esc(MESES[mi]) + ' en la hoja.';
+    var green = [], yellow = [], red = [];
+    disp.forEach(function (s) {
+      var c = checkDate(s, date, true), row = { s: s, c: c };
+      (c.hard.length ? red : (c.soft.length ? yellow : green)).push(row);
+    });
+    function srt(a, b) { return a.s.congregacion.localeCompare(b.s.congregacion, 'es') || a.s.nombre.localeCompare(b.s.nombre, 'es'); }
+    function line(x, withWhy) {
+      var why = withWhy ? '<br><span class="dsa-dim">' + x.c.hard.concat(x.c.soft).join('<br>') + '</span>' : '';
+      return '<li>' + esc(x.s.nombre) + ' <span class="dsa-dim">· ' + esc(x.s.congregacion) + '</span>' + (hasNotes(x.s) && !withWhy ? ' 📝' : '') + why + '</li>';
+    }
+    var out = head;
+    out += '🟢 Sin alertas: <b>' + green.length + '</b>' + (green.length ? '<ul>' + limitList(green.sort(srt).map(function (x) { return line(x, false); }), 30) + '</ul>' : '<br>');
+    if (yellow.length) out += '🟡 Verificar: <b>' + yellow.length + '</b><ul>' + limitList(yellow.sort(srt).map(function (x) { return line(x, true); }), 15) + '</ul>';
+    if (red.length) out += '🔴 Con conflicto: <b>' + red.length + '</b><ul>' + limitList(red.sort(srt).map(function (x) { return line(x, true); }), 10) + '</ul>';
+    if (green.some(function (x) { return hasNotes(x.s); })) out += '<span class="dsa-dim">📝 tiene notas adicionales; pregunta por su nombre para leerlas.</span>';
+    return out;
+  }
+  function ansAsigFecha(date, cong) {
+    var list = assignments().filter(function (a) { return a._date && sameDay(a._date, date) && (!cong || clean(a.origen) === clean(cong) || clean(a.destino) === clean(cong)); });
+    var out = 'Discursos el <b>' + esc(fmtLong(date)) + '</b>' + (cong ? ' · ' + esc(cong) : '') + ': ';
+    out += list.length ? '<b>' + list.length + '</b><ul>' + limitList(list.map(asigLine), 20) + '</ul>' : 'no hay registros.';
+    eventsOn(date).forEach(function (e) { out += '<br>⚠ ' + evLine(e); });
+    return out;
+  }
+  function ficha(s, q, ctx) {
+    ctx = ctx || {};
+    var wc = /telefon|numero|celular|whatsapp|llamar|contacto|correo|email/.test(q);
+    var wa = /asign|discurs|proxim|cuando|agenda|salida/.test(q);
+    var wd = /disponib|libre/.test(q);
+    if (ctx.date && !(wc && !wd) && !(wa && !wd && !/pued|podr|ocupad|actividad|conflicto|compromiso|pautad|tiene algo/.test(q))) return ansPersonaFecha(s, ctx.date);
+    if (!ctx.date && ctx.mes && ctx.mes.explicit && wd && !wa) return ansPersonaMes(s, ctx.mes);
+    return ansPersona(s, q);
   }
 
   function ansCong(cong, q) {
@@ -303,13 +475,15 @@
         var pf = ps.c.filter(function (x) { return clean(x.congregacion) === clean(pc); });
         if (pf.length) {
           pending = null;
-          return pf.slice(0, 3).map(function (x) { return ansPersona(x, ps.q); }).join('<hr class="dsa-hr">');
+          return pf.slice(0, 3).map(function (x) { return ficha(x, ps.q, ps.ctx); }).join('<hr class="dsa-hr">');
         }
       }
       pending = null;
     }
-    var mes = detectMonth(q0);
-    var tema = q0.match(/\b(?:tema|bosquejo|discurso|numero|no)\s*(?:n\s*)?(\d{1,3})\b/);
+    var date = detectDate(plain(raw));
+    var mes = date ? { idx: date.getMonth(), explicit: true } : detectMonth(q0);
+    var tema = date ? q0.match(/\b(?:tema|bosquejo)\s*(?:n\s*)?(\d{1,3})\b/) : q0.match(/\b(?:tema|bosquejo|discurso|numero|no)\s*(?:n\s*)?(\d{1,3})\b/);
+    var ctx = { date: date, mes: mes };
     var cong = detectCong(q0);
     var q = removeCong(q0, cong);
     var role = roleFilter(q0);
@@ -324,17 +498,19 @@
     if (spk.length && cong) {
       var sf = spk.filter(function (x) { return clean(x.congregacion) === clean(cong); });
       if (!sf.length) {
-        return pickList(spk, q0, 'No encontré a esa persona en <b>' + esc(cong) + '</b>. Hay ' + spk.length + ' con ese nombre en otra congregación:');
+        return pickList(spk, q0, 'No encontré a esa persona en <b>' + esc(cong) + '</b>. Hay ' + spk.length + ' con ese nombre en otra congregación:', ctx);
       }
       spk = sf;
     }
     if (cong && wantContact && !spk.length) return ansCong(cong, q0);
 
     if (spk.length) {
-      if (spk.length === 1) return ansPersona(spk[0], q0);
-      if (cong) return 'Hay <b>' + spk.length + '</b> con ese nombre en ' + esc(cong) + ':<br>' + spk.slice(0, 3).map(function (x) { return ansPersona(x, q0); }).join('<hr class="dsa-hr">');
-      return pickList(spk, q0, 'Encontré <b>' + spk.length + '</b> personas con ese nombre:');
+      if (spk.length === 1) return ficha(spk[0], q0, ctx);
+      if (cong) return 'Hay <b>' + spk.length + '</b> con ese nombre en ' + esc(cong) + ':<br>' + spk.slice(0, 3).map(function (x) { return ficha(x, q0, ctx); }).join('<hr class="dsa-hr">');
+      return pickList(spk, q0, 'Encontré <b>' + spk.length + '</b> personas con ese nombre:', ctx);
     }
+    if (date && (wantList || /\bpued(e|en)\b|podr|ocupad|conflicto|compromiso|hay alguien/.test(q0))) return ansDisponiblesFecha(date, cong, role);
+    if (date && wantAsig) return ansAsigFecha(date, cong);
     if (wantNotes) return ansNotas(cong);
     if (wantList) return ansDisponibles(q0, mes, cong, role);
     if (wantAsig) return ansAsignaciones(q0, mes, cong, null);
