@@ -21,7 +21,7 @@
    'telefono numero celular whatsapp contacto encargado coordinador horario hora tiene tienen dime dame muestrame mostrar ver lista listar listado informacion info datos sobre mi me se lo le ' +
    'disponible disponibles libre libres asignado asignados asignacion asignaciones discurso discursos discursante discursantes orador oradores tema temas bosquejo bosquejos congregacion congregaciones ' +
    'anciano ancianos siervo siervos ministerial ministeriales hoy ahora semana pasado pasados ultimo ultimos proxima agenda calendario salida salidas visita visitas va vienen viene habla hablan ' +
-   'todos todas todo toda puede pueden puedo hacer cuanto total resumen').split(' ').forEach(function (w) { STOP[w] = 1; });
+   'todos todas todo toda puede pueden puedo hacer cuanto total resumen nota notas anotacion anotaciones observacion observaciones adicional adicionales verificar revisar ficha').split(' ').forEach(function (w) { STOP[w] = 1; });
 
   function speakers() {
     var list = Array.isArray(W.globalSpeakers) ? W.globalSpeakers : [];
@@ -136,7 +136,8 @@
     return '<b>Puedo responder con los datos cargados en la app:</b><ul>' +
       '<li>Disponibles: <i>«discursantes disponibles en marzo»</i>, <i>«ancianos disponibles este mes de Aguayo»</i></li>' +
       '<li>Agenda: <i>«próximos discursos»</i>, <i>«quién discursa en abril»</i>, <i>«salidas de Aguayo»</i></li>' +
-      '<li>Personas: <i>«teléfono de Juan Pérez»</i>, <i>«ficha de Juan Pérez»</i></li>' +
+      '<li>Personas: <i>«teléfono de Juan Pérez»</i>, <i>«ficha de Juan Pérez de Aguayo»</i> (con la congregación si hay nombres repetidos)</li>' +
+      '<li>Notas: <i>«notas de Juan Pérez de Aguayo»</i>, <i>«discursantes con notas»</i>, <i>«notas de Aguayo»</i></li>' +
       '<li>Congregaciones: <i>«encargado de Aguayo»</i>, <i>«horario de Aguayo»</i></li>' +
       '<li>Bosquejos: <i>«tema 45»</i>, <i>«quién tiene el bosquejo 45»</i></li>' +
       '<li>Resumen: <i>«cuántos discursantes hay»</i></li></ul>';
@@ -186,14 +187,38 @@
     return head + ': <b>' + list.length + '</b><ul>' + limitList(list.map(asigLine), 15) + '</ul>';
   }
 
+  var pickSets = [], pending = null;
+  function hasNotes(s) { var n = String(s.notas == null ? '' : s.notas).trim(); return n && n !== '—' && n !== '-'; }
+  function notesHtml(s) {
+    return hasNotes(s)
+      ? '<div class="dsa-notes"><b>Notas adicionales:</b><br>' + esc(String(s.notas).trim()).replace(/\r?\n/g, '<br>') + '</div>'
+      : '<div class="dsa-dim">Sin notas adicionales.</div>';
+  }
+  function pickList(cands, q, head) {
+    var id = pickSets.push({ c: cands, q: q }) - 1; pending = id;
+    var items = cands.slice(0, 8).map(function (s, i) {
+      var tel = s.telefono && s.telefono !== '—' ? ' · ' + esc(s.telefono) : '';
+      return '<li><button type="button" class="dsa-pick" data-set="' + id + '" data-i="' + i + '">' + esc(s.nombre) + '</button> <span class="dsa-dim">· ' + esc(s.congregacion) + ' · ' + esc(s.rol || 'Anciano') + tel + '</span></li>';
+    });
+    return head + '<ul>' + items.join('') + '</ul><span class="dsa-dim">Toca uno o escribe la congregación.</span>';
+  }
+  function elegir(id, i) {
+    var set = pickSets[id];
+    if (!set || !set.c[i]) return null;
+    pending = null;
+    return { label: set.c[i].nombre + ' · ' + set.c[i].congregacion, html: ansPersona(set.c[i], set.q) };
+  }
+
   function ansPersona(s, q) {
     var wantContact = /telefon|numero|celular|whatsapp|llamar|contacto|correo|email/.test(q);
     var wantAsig = /asign|discurs|proxim|cuando|agenda|salida/.test(q);
     var wantDisp = /disponib|libre/.test(q);
+    var wantNotes = /nota|anotacion|observacion/.test(q);
     var out = '<b>' + esc(s.nombre) + '</b> <span class="dsa-dim">· ' + esc(s.rol || 'Anciano') + ' · ' + esc(s.congregacion) + '</span><br>';
+    if (wantNotes && !wantContact && !wantAsig && !wantDisp) return out + notesHtml(s);
     var tel = telLink(s.telefono), mail = s.email && s.email !== '—' ? esc(s.email) : '';
     out += 'Teléfono: ' + (tel || '—') + (mail ? '<br>Email: ' + mail : '') + '<br>';
-    if (wantContact && !wantAsig && !wantDisp) return out;
+    if (wantContact && !wantAsig && !wantDisp) return out + notesHtml(s);
     var d = s.disponibilidad || {}, disp = [], asg = [];
     MESES.forEach(function (m) {
       Object.keys(d).forEach(function (k) {
@@ -214,10 +239,20 @@
       var up = mine.filter(function (a) { return a._date >= today; }), old = mine.filter(function (a) { return a._date < today; });
       if (up.length) out += 'Próximos discursos:<ul>' + limitList(up.map(asigLine), 6) + '</ul>';
       else if (old.length) out += 'Último discurso:<ul>' + asigLine(old[old.length - 1]) + '</ul>';
-      else out += 'Sin discursos registrados.';
+      else out += 'Sin discursos registrados.<br>';
     }
-    if (s.notas && s.notas !== '—' && !wantAsig && !wantDisp && !wantContact) out += '<br><span class="dsa-dim">Notas: ' + esc(s.notas) + '</span>';
-    return out;
+    return out + notesHtml(s);
+  }
+
+  function ansNotas(cong) {
+    var list = speakers().filter(function (s) { return hasNotes(s) && (!cong || clean(s.congregacion) === clean(cong)); });
+    var head = 'Discursantes con notas' + (cong ? ' · ' + esc(cong) : '');
+    if (!list.length) return head + ': ninguno.';
+    list.sort(function (a, b) { return a.congregacion.localeCompare(b.congregacion, 'es') || a.nombre.localeCompare(b.nombre, 'es'); });
+    var items = list.map(function (s) {
+      return '<li><b>' + esc(s.nombre) + '</b> <span class="dsa-dim">· ' + esc(s.congregacion) + '</span><br>' + esc(String(s.notas).trim()).replace(/\r?\n/g, '<br>') + '</li>';
+    });
+    return head + ': <b>' + list.length + '</b><ul>' + limitList(items, 20) + '</ul>';
   }
 
   function ansCong(cong, q) {
@@ -262,6 +297,17 @@
     }
     if (/\bayuda\b|que puedes|que sabes|como funcionas|^hola\b|^buenas?\b/.test(q0)) return helpText();
 
+    if (pending !== null && pickSets[pending]) {
+      var ps = pickSets[pending], pc = detectCong(q0);
+      if (pc) {
+        var pf = ps.c.filter(function (x) { return clean(x.congregacion) === clean(pc); });
+        if (pf.length) {
+          pending = null;
+          return pf.slice(0, 3).map(function (x) { return ansPersona(x, ps.q); }).join('<hr class="dsa-hr">');
+        }
+      }
+      pending = null;
+    }
     var mes = detectMonth(q0);
     var tema = q0.match(/\b(?:tema|bosquejo|discurso|numero|no)\s*(?:n\s*)?(\d{1,3})\b/);
     var cong = detectCong(q0);
@@ -274,13 +320,22 @@
     if (/\bcuant[oa]s\b|\btotal\b|\bresumen\b|estadistic/.test(q0) && !cong) return ansStats();
 
     var spk = detectSpeakers(q);
+    var wantNotes = /nota|anotacion|observacion/.test(q0);
+    if (spk.length && cong) {
+      var sf = spk.filter(function (x) { return clean(x.congregacion) === clean(cong); });
+      if (!sf.length) {
+        return pickList(spk, q0, 'No encontré a esa persona en <b>' + esc(cong) + '</b>. Hay ' + spk.length + ' con ese nombre en otra congregación:');
+      }
+      spk = sf;
+    }
     if (cong && wantContact && !spk.length) return ansCong(cong, q0);
 
     if (spk.length) {
       if (spk.length === 1) return ansPersona(spk[0], q0);
-      var items = spk.slice(0, 8).map(function (s) { return '<li>' + esc(s.nombre) + ' <span class="dsa-dim">· ' + esc(s.congregacion) + '</span></li>'; });
-      return 'Encontré <b>' + spk.length + '</b> personas con ese nombre; escribe el nombre completo o la congregación:<ul>' + items.join('') + '</ul>';
+      if (cong) return 'Hay <b>' + spk.length + '</b> con ese nombre en ' + esc(cong) + ':<br>' + spk.slice(0, 3).map(function (x) { return ansPersona(x, q0); }).join('<hr class="dsa-hr">');
+      return pickList(spk, q0, 'Encontré <b>' + spk.length + '</b> personas con ese nombre:');
     }
+    if (wantNotes) return ansNotas(cong);
     if (wantList) return ansDisponibles(q0, mes, cong, role);
     if (wantAsig) return ansAsignaciones(q0, mes, cong, null);
     if (cong) return ansCong(cong, q0);
@@ -288,7 +343,7 @@
     return 'No encontré eso en los datos de la app. Prueba con otra forma, por ejemplo con un nombre completo, una congregación o un mes.<br><br>' + helpText();
   }
 
-  W.__dsAsistente = { responder: responder };
+  W.__dsAsistente = { responder: responder, elegir: elegir };
   if (typeof document === 'undefined') return;
 
   /* ---------- interfaz ---------- */
@@ -304,7 +359,9 @@
     '.dsa-b{align-self:flex-start;background:var(--bg-card-alt,#ffffff8c);border:.5px solid var(--border-hi,#0000001a);border-bottom-left-radius:4px}' +
     '.dsa-m ul{margin:6px 0 0;padding-left:16px}.dsa-m li{margin:2px 0}.dsa-m a{color:var(--accent,#0071e3)}' +
     '.dsa-dim{color:var(--text-2,#6e6e73)}.dsa-grp{list-style:none;margin-left:-16px;margin-top:8px!important;font-weight:700}.dsa-more{list-style:none;color:var(--text-2,#6e6e73)}' +
-    '.dsa-u a{color:#fff}' +
+    '.dsa-u a{color:#fff}.dsa-hr{border:0;border-top:.5px solid var(--border-hi,#0000001a);margin:10px 0}' +
+    '.dsa-notes{margin-top:8px;padding:8px 10px;border-radius:10px;border-left:3px solid var(--accent,#0071e3);background:var(--bg-card-alt,#ffffff8c)}' +
+    '.dsa-pick{border:.5px solid var(--border-hi,#0000001a);background:var(--bg-card-alt,#ffffff8c);color:var(--accent,#0071e3);border-radius:10px;padding:3px 9px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit}' +
     '#dsa-chips{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 8px}' +
     '#dsa-chips button{border:.5px solid var(--border-hi,#0000001a);background:var(--bg-card-alt,#ffffff8c);color:var(--text-1,#1d1d1f);border-radius:14px;padding:6px 10px;font-size:12px;cursor:pointer}' +
     '#dsa-form{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));border-top:.5px solid var(--border,#0000000f)}' +
@@ -334,6 +391,13 @@
       var ans; try { ans = responder(text); } catch (e) { console.warn('Asistente:', e); ans = 'Ocurrió un error al procesar la pregunta.'; }
       add(ans, 'dsa-b');
     }
+    msgs.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('.dsa-pick') : null;
+      if (!b) return;
+      var r = elegir(+b.getAttribute('data-set'), +b.getAttribute('data-i'));
+      if (!r) return;
+      add(esc(r.label), 'dsa-u'); add(r.html, 'dsa-b');
+    });
     CHIPS.forEach(function (c) {
       var b = document.createElement('button'); b.type = 'button'; b.textContent = c;
       b.addEventListener('click', function () { ask(c); }); chips.appendChild(b);
