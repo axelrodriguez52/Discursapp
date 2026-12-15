@@ -1310,7 +1310,7 @@ outline:none;box-sizing:border-box;">
     </div>
     <div class="monitor-user-info">
       <div class="monitor-user-name">${escHtml(e.name||"Usuario")}${a?' <span class="monitor-user-you">tú</span>':""}</div>
-      <div class="monitor-user-meta">${escHtml(e.cong||"Sin congregación")} \xb7 ${escHtml(t)}</div>
+      <div class="monitor-user-meta">${escHtml(t)}</div>
     </div>
     <div class="monitor-user-time">${r(e.ts||Date.now())}</div>
   </div>`}function m(){let e=document.getElementById("monitor-users");if(!e)return;let t=("function"==typeof presenceSelf?presenceSelf():null)||presenceState.self,o=(presenceState.peers||[]).filter(e=>e.id!==t?.id),a=(presenceState.cloud.peers||[]).filter(e=>e.id!==t?.id),n="";t&&(n+=d(t,"este dispositivo","self")),o.forEach(e=>{n+=d(e,"otra pestaña","tab")}),a.forEach(e=>{n+=d(e,"otro dispositivo","cloud")}),o.length||a.length||(n+=`<div class="monitor-empty monitor-empty--slim">
