@@ -211,6 +211,26 @@
   /* ---------- respuestas ---------- */
   var CHIPS = ['Disponibles este mes', 'Próximos discursos', '¿Qué puedes hacer?'];
 
+  function matrizActual() {
+    var m = String(W.matrizCong || '').trim();
+    if (!m) { try { m = (localStorage.getItem(W.MATRIZ_KEY || 'circ16_matriz_cong') || '').trim(); } catch (e) {} }
+    return m;
+  }
+  function encargadoDe(cong) {
+    var c = contactOf(cong), e = c && c.encargado ? String(c.encargado).trim() : '';
+    return /^(no (registrado|definido)|—|-)?$/i.test(e) ? '' : e;
+  }
+  function saludo() {
+    var m = matrizActual(), out = 'Hola 👋';
+    if (!m) out += '<br>Aún no hay una congregación matriz seleccionada.';
+    else if (!Object.keys(W.contactsMap || {}).length) out += '<br>Congregación matriz: <b>' + esc(m) + '</b> (los contactos aún no están cargados).';
+    else {
+      var e = encargadoDe(m);
+      out += '<br>Encargado de discursos de <b>' + esc(m) + '</b>: ' + (e ? '<b>' + esc(e) + '</b>' : 'no registrado');
+    }
+    return out + '<br><span class="dsa-dim">Pregúntame por disponibilidad, discursos, contactos o notas. Escribe «ayuda» para ver ejemplos.</span>';
+  }
+
   function helpText() {
     return '<b>Puedo responder con los datos cargados en la app:</b><ul>' +
       '<li>Disponibles: <i>«discursantes disponibles en marzo»</i>, <i>«ancianos disponibles este mes de Aguayo»</i></li>' +
@@ -467,7 +487,8 @@
     if (!speakers().length && !(W.allAssignments || []).length) {
       return 'Aún no hay datos cargados. Sincroniza Google Sheets o carga el Excel y vuelve a preguntar.';
     }
-    if (/\bayuda\b|que puedes|que sabes|como funcionas|^hola\b|^buenas?\b/.test(q0)) return helpText();
+    if (/^(hola|buenas?|buenos dias|saludos)\b/.test(q0)) return saludo();
+    if (/\bayuda\b|que puedes|que sabes|como funcionas/.test(q0)) return helpText();
 
     if (pending !== null && pickSets[pending]) {
       var ps = pickSets[pending], pc = detectCong(q0);
@@ -509,6 +530,7 @@
       if (cong) return 'Hay <b>' + spk.length + '</b> con ese nombre en ' + esc(cong) + ':<br>' + spk.slice(0, 3).map(function (x) { return ficha(x, q0, ctx); }).join('<hr class="dsa-hr">');
       return pickList(spk, q0, 'Encontré <b>' + spk.length + '</b> personas con ese nombre:', ctx);
     }
+    if (!cong && /encargad|coordinador/.test(q0) && matrizActual()) return ansCong(matrizActual(), q0);
     if (date && (wantList || /\bpued(e|en)\b|podr|ocupad|conflicto|compromiso|hay alguien/.test(q0))) return ansDisponiblesFecha(date, cong, role);
     if (date && wantAsig) return ansAsigFecha(date, cong);
     if (wantNotes) return ansNotas(cong);
@@ -519,7 +541,7 @@
     return 'No encontré eso en los datos de la app. Prueba con otra forma, por ejemplo con un nombre completo, una congregación o un mes.<br><br>' + helpText();
   }
 
-  W.__dsAsistente = { responder: responder, elegir: elegir };
+  W.__dsAsistente = { responder: responder, elegir: elegir, saludo: saludo };
   if (typeof document === 'undefined') return;
 
   /* ---------- interfaz ---------- */
@@ -560,7 +582,7 @@
     function add(html, cls) {
       var d = document.createElement('div'); d.className = 'dsa-m ' + cls; d.innerHTML = html; msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight;
     }
-    function greet() { add('Hola. Pregúntame por disponibilidad, discursos, contactos o bosquejos. Uso solo los datos ya cargados en la app.', 'dsa-b'); }
+    function greet() { add(saludo(), 'dsa-b'); msgs.lastChild.setAttribute('data-greet', '1'); }
     function ask(text) {
       text = String(text || '').trim(); if (!text) return;
       add(esc(text), 'dsa-u');
@@ -581,7 +603,7 @@
     function toggle(open) {
       var o = typeof open === 'boolean' ? open : !p.classList.contains('dsa-open');
       p.classList.toggle('dsa-open', o);
-      if (o) { if (!msgs.children.length) greet(); setTimeout(function () { input.focus(); }, 50); }
+      if (o) { if (!msgs.children.length) greet(); else if (msgs.children.length === 1 && msgs.firstChild.getAttribute('data-greet')) msgs.firstChild.innerHTML = saludo(); setTimeout(function () { input.focus(); }, 50); }
     }
     fab.addEventListener('click', function () { toggle(); });
     p.querySelector('#dsa-close').addEventListener('click', function () { toggle(false); });
