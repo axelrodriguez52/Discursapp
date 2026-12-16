@@ -27,6 +27,11 @@
   MESES.forEach(function (m) { STOP[clean(m)] = 1; }); DIAS.forEach(function (d) { STOP[d] = 1; STOP[d + 's'] = 1; });
   var MES_ALT = MESES.map(clean).concat(['setiembre']).join('|');
   var ACT = /(no (puede|podra|estara|disponible|asist|viaj)|ocupad|trabaj|viaj|evento|actividad|reunion|asamblea|congreso|boda|cita\b|compromiso|cumple|ausente|fuera|vacacion|examen|hospital|operacion|cirug|turno|guardia|clase|visita|salida|pautad|programad)/;
+  var ABBR = { ene: 'enero', feb: 'febrero', mar: 'marzo', abr: 'abril', may: 'mayo', jun: 'junio', jul: 'julio', ago: 'agosto', sep: 'septiembre', sept: 'septiembre', set: 'septiembre', oct: 'octubre', nov: 'noviembre', dic: 'diciembre' };
+  /* «disponibles en ene» → «disponibles en enero»: solo si la abreviatura va tras una preposición o un número */
+  function expandAbbr(t) {
+    return String(t == null ? '' : t).replace(/(\b(?:en|de|del|para|durante|desde|hasta|a)\s+|\b\d{1,2}\s*(?:de\s+)?)(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)\b\.?/gi, function (m, pre, ab) { return pre + ABBR[ab.toLowerCase()]; });
+  }
   function plain(s) { return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
   function mkDate(y, m, d) { var x = new Date(y, m, d); return (x.getMonth() === m && x.getDate() === d) ? x : null; }
   function sameDay(a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
@@ -261,7 +266,9 @@
       '<li>Congregaciones: <i>«encargado de Aguayo»</i>, <i>«horario de Aguayo»</i></li>' +
       '<li>Bosquejos y cánticos: <i>«tema 45»</i>, <i>«cánticos de Juan Pérez de Aguayo»</i>, <i>«quiénes tienen la canción 88»</i>, <i>«cántico 88 en Aguayo»</i>, <i>«cánticos más usados»</i></li>' +
       '<li>PDF: <i>«pdf de discursos»</i> (próximos), <i>«pdf de discursos de marzo»</i>, <i>«pdf de todos los discursos»</i>: solicitados por la matriz y los de la matriz solicitados por otras congregaciones</li>' +
-      '<li>Resumen: <i>«cuántos discursantes hay»</i></li></ul>';
+      '<li>No disponibles: <i>«quiénes no pueden en febrero»</i>, <i>«no disponibles en marzo de Aguayo»</i></li>' +
+      '<li>Historial: <i>«quién lleva más tiempo sin discursar»</i>, <i>«quién ha discursado más veces»</i>, <i>«discursos pasados de Aguayo»</i></li>' +
+      '<li>Conteos: <i>«cuántos ancianos hay en Castillo»</i>, <i>«lista de congregaciones»</i>, <i>«cuántos discursantes hay»</i></li></ul>';
   }
 
   function ansDisponibles(q, mes, cong, role) {
@@ -649,6 +656,102 @@
       'Congregaciones con discursantes: <b>' + Object.keys(cs).length + '</b><br>Discursos próximos registrados: <b>' + up + '</b>';
   }
 
+  /* ---------- respuestas añadidas: no disponibles, conteos, ranking, historial ---------- */
+  function filtSp(cong, role) {
+    return speakers().filter(function (s) {
+      if (cong && clean(s.congregacion) !== clean(cong)) return false;
+      if (role && clean(s.rol).indexOf(role) < 0) return false;
+      return true;
+    });
+  }
+  function roleTxt(role) { return role === 'anciano' ? 'ancianos' : role ? 'siervos ministeriales' : ''; }
+  function ansNoDisponibles(mes, cong, role) {
+    var mi = mes.idx, mName = MESES[mi], nodata = 0;
+    var list = filtSp(cong, role).filter(function (s) {
+      var e = estadoMes(s, mi);
+      if (!e) { nodata++; return false; }
+      return e !== 'disponible';
+    });
+    var head = 'No disponibles en <b>' + esc(mName) + '</b>' + (cong ? ' · ' + esc(cong) : '') + (role ? ' · ' + roleTxt(role) : '');
+    var tail = nodata ? '<br><span class="dsa-dim">' + nodata + ' sin dato en la hoja para ' + esc(mName) + '.</span>' : '';
+    if (!list.length) return head + ': ninguno.' + tail;
+    var by = {}, items = [];
+    list.forEach(function (s) { (by[s.congregacion] = by[s.congregacion] || []).push(s); });
+    Object.keys(by).sort(function (a, b) { return a.localeCompare(b, 'es'); }).forEach(function (c) {
+      items.push('<li class="dsa-grp">' + esc(c) + ' (' + by[c].length + ')</li>');
+      by[c].sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); }).forEach(function (s) {
+        var nh = notesMonth(s.notas, mi);
+        items.push('<li>' + esc(s.nombre) + ' <span class="dsa-dim">· ' + esc(estadoMes(s, mi)) + '</span>' + (nh.length ? '<br><span class="dsa-dim">Nota: «' + esc(nh.join(' / ')) + '»</span>' : '') + '</li>');
+      });
+    });
+    return head + ': <b>' + list.length + '</b><ul>' + limitList(items, 45) + '</ul>' + tail;
+  }
+  function lastTalk(s, before) {
+    var best = null;
+    assignments().forEach(function (a) {
+      if (!a._date || a._date > before) return;
+      if (clean(a.nombre) !== clean(s.nombre) || clean(a.origen) !== clean(s.congregacion)) return;
+      if (!best || a._date > best) best = a._date;
+    });
+    return best;
+  }
+  function ansSinDiscursar(cong, role) {
+    var today = startOfDay(new Date());
+    var rows = filtSp(cong, role).map(function (s) {
+      var d = lastTalk(s, today);
+      return { s: s, d: d, days: d ? Math.round((today - d) / 864e5) : null };
+    });
+    rows.sort(function (a, b) {
+      if (a.days == null && b.days == null) return a.s.nombre.localeCompare(b.s.nombre, 'es');
+      if (a.days == null) return -1; if (b.days == null) return 1; return b.days - a.days;
+    });
+    var head = 'Más tiempo sin discursar' + (cong ? ' · ' + esc(cong) : '') + (role ? ' · ' + roleTxt(role) : '');
+    if (!rows.length) return head + ': no hay discursantes.';
+    var items = rows.slice(0, 10).map(function (r) {
+      return '<li><b>' + esc(r.s.nombre) + '</b> <span class="dsa-dim">(' + esc(r.s.congregacion) + ')</span> — ' + (r.days == null ? 'sin salidas registradas' : 'hace ' + r.days + ' días (' + esc(fmtDate(r.d)) + ')') + '</li>';
+    });
+    return head + ':<ul>' + items.join('') + '</ul><span class="dsa-dim">Solo cuenta las salidas registradas en la app.</span>';
+  }
+  function ansRanking(cong, role) {
+    var cnt = {}, today = startOfDay(new Date());
+    assignments().forEach(function (a) {
+      if (!a._date || a._date > today) return;
+      var k = clean(a.nombre) + '|' + clean(a.origen);
+      (cnt[k] = cnt[k] || { n: 0, nombre: a.nombre, cong: a.origen }).n++;
+    });
+    var okSp = {}; filtSp(cong, role).forEach(function (s) { okSp[clean(s.nombre) + '|' + clean(s.congregacion)] = 1; });
+    var rows = Object.keys(cnt).filter(function (k) { return okSp[k]; }).map(function (k) { return cnt[k]; }).sort(function (a, b) { return b.n - a.n || a.nombre.localeCompare(b.nombre, 'es'); });
+    var head = 'Quiénes han discursado más veces' + (cong ? ' · ' + esc(cong) : '') + (role ? ' · ' + roleTxt(role) : '');
+    if (!rows.length) return head + ': no hay discursos pasados registrados.';
+    return head + ':<ul>' + rows.slice(0, 10).map(function (r) { return '<li><b>' + esc(r.nombre) + '</b> <span class="dsa-dim">(' + esc(r.cong) + ')</span> — ' + r.n + (r.n === 1 ? ' discurso' : ' discursos') + '</li>'; }).join('') + '</ul>';
+  }
+  function ansConteo(cong, role) {
+    var sp = filtSp(cong, ''), el = sp.filter(function (s) { return clean(s.rol).indexOf('anciano') >= 0; }).length;
+    var n = role === 'anciano' ? el : role ? sp.length - el : sp.length;
+    var lbl = role === 'anciano' ? (n === 1 ? 'anciano' : 'ancianos') : role ? (n === 1 ? 'siervo ministerial' : 'siervos ministeriales') : (n === 1 ? 'discursante' : 'discursantes');
+    return (n === 1 ? 'Hay <b>' : 'Hay <b>') + n + '</b> ' + lbl + (cong ? ' en <b>' + esc(cong) + '</b>' : '') + '.' +
+      (role ? '' : '<br><span class="dsa-dim">Ancianos: ' + el + ' · Siervos ministeriales: ' + (sp.length - el) + '</span>');
+  }
+  function ansCongs() {
+    var names = congNames().sort(function (a, b) { return a.localeCompare(b, 'es'); }), mz = matrizActual();
+    if (!names.length) return 'Aún no hay congregaciones cargadas.';
+    var items = names.map(function (c) {
+      var n = filtSp(c, '').length, e = encargadoDe(c);
+      return '<li><b>' + esc(c) + '</b>' + (mz && clean(c) === clean(mz) ? ' <span class="dsa-dim">(matriz)</span>' : '') + ' <span class="dsa-dim">· ' + n + ' discursante(s)' + (e ? ' · ' + esc(e) : '') + '</span></li>';
+    });
+    return 'Congregaciones: <b>' + names.length + '</b><ul>' + limitList(items, 40) + '</ul>';
+  }
+  function fallbackHtml(date, mes, cong) {
+    var sug = [];
+    if (cong) { sug.push('Encargado de ' + cong); sug.push('Salidas de ' + cong); }
+    if (date) { sug.push('Quién puede el ' + fmtLong(date)); sug.push('Recomiéndame un orador para el ' + fmtLong(date)); }
+    else if (mes && mes.explicit) { sug.push('Disponibles en ' + MESES[mes.idx]); sug.push('No disponibles en ' + MESES[mes.idx]); }
+    ['Disponibles este mes', 'Próximos discursos', 'Quién lleva más tiempo sin discursar'].forEach(function (x) { if (sug.length < 4 && sug.indexOf(x) < 0) sug.push(x); });
+    return 'No encontré eso en los datos de la app. Prueba con un nombre completo, una congregación, un mes o una fecha.<br><span class="dsa-dim">Quizás quisiste preguntar:</span><br>' +
+      sug.slice(0, 4).map(function (x) { return '<button type="button" class="dsa-pick" data-q="' + esc(x) + '">' + esc(x) + '</button>'; }).join(' ') +
+      '<br><span class="dsa-dim">Escribe «ayuda» para ver todos los ejemplos.</span>';
+  }
+
   /* ---------- PDF sin dependencias (texto + tablas) ---------- */
   var HW_REG = '278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 1015 667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 333 556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 556 556 333 500 278 556 500 722 500 500 500 334 260 334 584'.split(' ');
   var HW_BOLD = '278 333 474 556 556 889 722 238 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 333 333 584 584 584 611 975 722 722 722 722 667 611 778 722 278 556 722 611 833 722 778 667 778 722 667 611 722 667 944 667 667 611 333 278 333 584 556 333 556 611 556 611 556 333 611 611 278 278 556 278 889 611 611 611 611 389 556 333 611 556 778 556 556 500 389 280 389 584'.split(' ');
@@ -1003,6 +1106,10 @@
     var wantContact = /telefon|numero|celular|whatsapp|llamar|contacto|encargado|coordinador|horario|\bhora\b/.test(q0);
 
     var availQ = /\bpued(e|en)\b|podr|disponib|libre/.test(q0);
+    var notAvailQ = /\bno (estan?|esta|estara|estaran|pued(e|en)|podra|podran|disponibles?|disponen|libres?|asist\w*|puedo)\b|\bocupad[oa]s\b|\bindisponibles?\b|\bsin disponibilidad\b/.test(q0);
+    var pastQ = /\bya (se )?(dier|dio|hicier|presentaron|discursaron)|\bhistorial\b|\bque se dieron\b|\bfue el ultimo\b|\bdiscursaron\b|\bdiscursos? (pasad|anterior|de ayer)|\bultimos? discursos\b/.test(q0);
+    var noTalkQ = /sin discursar|sin salir|\bno (ha|han|hemos) (discursado|salido|dado|hablado)|\bnunca (ha |han )?(discurs|salid)|mas tiempo (sin|que)|lleva(n)? (mas )?(tiempo|sin)|menos (veces|salidas)/.test(q0);
+    var moreQ = /mas (veces|discursos|salidas)|\bel que mas (discurs|sale|ha dado|habla)|mas activ|discurso mas|discurso(o)? mas veces|\bdiscurs(o|ó)? mas\b/.test(q0);
     var spec0 = date ? { kind: 'day', date: date } : range ? { kind: 'range', start: range.start, end: range.end, label: range.label } : mes.explicit ? { kind: 'month', idx: mes.idx, year: (q0.match(/\b(20\d{2})\b/) || [])[1] ? +q0.match(/\b(20\d{2})\b/)[1] : 0 } : { kind: 'upcoming' };
     var songs = songQuery(q0);
     if (songs) {
@@ -1011,11 +1118,18 @@
       return ansCantico(songs, tmN, cong, role);
     }
     if (/cantic|cancion/.test(q0) && /mas usad|mas comun|frecuen|repet|popular/.test(q0)) return ansCanticosTop(cong);
+    var noSpk = !detectSpeakers(removeCong(q0, cong)).length;
+    if (noTalkQ && noSpk) return ansSinDiscursar(cong, role);
+    if (moreQ && noSpk && !/cantic|cancion/.test(q0)) return ansRanking(cong, role);
+    if (/\bcongregaciones\b/.test(q0) && !cong && /\blista\b|listado|cuales|cuantas|todas|que congregaciones|dime las|muestrame las|nombres de las/.test(q0)) return ansCongs();
+    if (notAvailQ && !date && noSpk) return ansNoDisponibles(mes, cong, role);
+    if (pastQ && noSpk && !date) return ansAsignaciones(q0 + ' historial', mes, cong, null);
+    if (/\bcuant[oa]s\b/.test(q0) && (role || cong) && noSpk && !/\bdiscursos?\b|\bsalidas?\b|\bvisitas?\b/.test(q0)) return ansConteo(cong, role);
     if (tema && availQ) return ansDispFiltrada(mes, date, cong, role, String(parseInt(tema[1], 10)), null);
     if (tema && !/\bmes\b/.test(q0)) return ansTema(parseInt(tema[1], 10));
     var revQ = /\brevis|\bverific|conflicto|problema|inconsisten|alerta|errores|que falta|\bresumen\b/.test(q0);
     if (revQ && !wantList && !/\bpued/.test(q0) && ((date || range || mes.explicit) || /\brevis|\bverific|conflicto|problema|inconsisten|alerta|errores|que falta/.test(q0)) && !detectSpeakers(q).length) return ansRevision(spec0, cong);
-    if (/\bcuant[oa]s\b|\btotal\b|\bresumen\b|estadistic/.test(q0) && !cong) return ansStats();
+    if (/\bcuant[oa]s\b|\btotal\b|\bresumen\b|estadistic/.test(q0) && !cong && noSpk) return ansStats();
 
     var spk = detectSpeakers(q);
     if (spk.fuzzy) noteOut += '<span class="dsa-dim">Interpreté «' + esc(spk.slice(0, 3).map(function (x) { return x.nombre; }).join(' / ')) + '».</span><br>';
@@ -1023,7 +1137,7 @@
     var avail = /\bpued(e|en)\b|podr|disponib|libre|ocupad|conflicto/.test(q0);
     var spec = date ? { kind: 'day', date: date } : range ? { kind: 'range', start: range.start, end: range.end, label: range.label } : mes.explicit ? { kind: 'month', idx: mes.idx, year: (q0.match(/\b(20\d{2})\b/) || [])[1] ? +q0.match(/\b(20\d{2})\b/)[1] : 0 } : { kind: 'upcoming' };
     var vdir = cong ? dirOf(q0, cong) : dirVerb(q0);
-    var recIntent = /recomien|sugier|sugerenc|a quien (asign|pued|conviene|elijo)|mejor (orador|candidato|opcion)|quien me conviene|propon/.test(q0);
+    var recIntent = /recomien|sugier|sugerenc|a quien (asign|pued|conviene|elijo)|mejor (orador|candidato|opcion)|quien me conviene|propon|\b(dame|necesito|busco|quiero|consigue|encuentra|ponme)\b.*\b(un|una|algun|alguien)\b.*\b(orador|discursante|candidato|hermano|anciano|siervo)\b|\b(necesito|busco|dame|quiero)\s+(a\s+)?alguien\b|\b(orador|discursante)\b.*\bpara\b.*\b(el|este|proximo)\b/.test(q0) && !/\bquienes? (son|hay)\b|\blos (oradores|discursantes)\b/.test(q0);
     if (recIntent && !spk.length) return ansRecomendar(q0, date, cong, vdir, role);
     if (spk.length && cong && vdir === 'dest' && (wantAsig || visitIntent) && !avail) return ansVisita(q0, spec, cong, 'dest', spk);
     var wantNotes = /nota|anotacion|observacion/.test(q0);
@@ -1046,19 +1160,22 @@
     if (!avail && (visitIntent || ((date || range) && wantAsig))) return ansVisita(q0, spec, cong, vdir);
     if (date && wantAsig) return ansAsigFecha(date, cong);
     if (wantNotes) return ansNotas(cong);
-    if (wantList) return ansDisponibles(q0, mes, cong, role);
+    if (wantList || (availQ && mes.explicit)) return ansDisponibles(q0, mes, cong, role);
     if (wantAsig) return ansAsignaciones(q0, mes, cong, null);
     if (cong) return ansCong(cong, q0);
     if (/cuant|total|resumen|estadistic/.test(q0)) return ansStats();
-    return 'No encontré eso en los datos de la app. Prueba con otra forma, por ejemplo con un nombre completo, una congregación o un mes.<br><br>' + helpText();
+    return fallbackHtml(date, mes, cong);
   }
 
+  var CHARLA = /^(muchas |mil )?(gracias|ok|okay|vale|listo|perfecto|genial|excelente|buenisimo|dale|entendido|de acuerdo|chao|adios|hasta luego|nos vemos|que bien|muy bien|bien|bueno|super|claro)( (gracias|amigo|claude))?$/;
   function responder(raw) {
     noteOut = '';
+    raw = expandAbbr(raw);
+    if (CHARLA.test(clean(raw))) return '¡Con gusto! 😊 Aquí estoy si necesitas algo más.';
     var r0 = raw;
     if (pending === null) { r0 = followUp(raw); if (r0 !== raw) noteOut = '<span class="dsa-dim">Entendí: «' + esc(r0) + '»</span><br>'; }
     var out = core(r0);
-    remember(r0);
+    if (!isFallback(out)) remember(r0);
     return noteOut + out;
   }
 
@@ -1114,7 +1231,17 @@
       '- revisa los conflictos de <mes> | resumen de esta semana\n' +
       '- próximos discursos [de <congregación>] | encargado de <congregación>\n' +
       '- pdf de discursos [de <mes>]\n' +
+      '- no disponibles en <mes> [de <congregación>] [ancianos|siervos]\n' +
+      '- quién lleva más tiempo sin discursar [en <congregación>] | quién ha discursado más veces\n' +
+      '- discursos pasados [de <congregación>]\n' +
+      '- cuántos ancianos|siervos hay [en <congregación>] | lista de congregaciones\n' +
       'Ejemplos:\n' +
+      'Usuario: quiénes no pueden en feb -> no disponibles en febrero\n' +
+      'Usuario: quién tá libre pa marzo -> disponibles en marzo\n' +
+      'Usuario: el que más tiempo lleva sin salir -> quién lleva más tiempo sin discursar\n' +
+      'Usuario: cuántos ancianos tiene Castillo -> cuántos ancianos hay en Castillo\n' +
+      'Usuario: qué congregaciones hay -> lista de congregaciones\n' +
+      'Usuario: dime quién habló el mes pasado en Aguayo -> discursos pasados de Aguayo\n' +
       'Usuario: ¿quién me puede dar un discurso pasado mañana? -> quién puede el ' + pas + '\n' +
       'Usuario: pásame el cel de gabrel matos -> teléfono de gabrel matos\n' +
       'Usuario: quiénes cantan el 88 -> cántico 88\n' +
@@ -1128,7 +1255,7 @@
     l = l.replace(/^(consulta|respuesta)\s*:\s*/i, '').replace(/^[-*>→\s"'`«“]+/, '').replace(/["'`»”.\s]+$/, '').trim();
     return l.length <= 160 ? l : '';
   }
-  var TPL_WORDS = 'disponibles disponible quien puede viene vendra salidas salida ficha telefono notas cantico canticos tema recomiendame orador para conflictos revisa resumen esta semana proximos proxima discursos encargado pdf mes ancianos siervos con bosquejo cuantos discursantes hay mas usados ministeriales'.split(' ');
+  var TPL_WORDS = 'no veces sin tiempo lleva discursar discursado pasados historial lista congregaciones cuantos disponibles disponible quien puede viene vendra salidas salida ficha telefono notas cantico canticos tema recomiendame orador para conflictos revisa resumen esta semana proximos proxima discursos encargado pdf mes ancianos siervos con bosquejo cuantos discursantes hay mas usados ministeriales'.split(' ');
   function aiSafe(q, rew) {
     var allowed = {}, qtoks = clean(q).split(' ').filter(Boolean);
     function addAll(str) { clean(str).split(' ').forEach(function (t) { if (t) allowed[t] = 1; }); }
@@ -1248,6 +1375,8 @@
     msgs.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('.dsa-pick') : null;
       if (!b) return;
+      var dq = b.getAttribute('data-q');
+      if (dq) { ask(dq); return; }
       var act = b.getAttribute('data-act');
       if (act) {
         if (act === 'ai-on') aiActivate();
