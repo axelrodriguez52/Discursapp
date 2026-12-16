@@ -21,7 +21,7 @@
    'telefono numero celular whatsapp contacto encargado coordinador horario hora tiene tienen dime dame muestrame mostrar ver lista listar listado informacion info datos sobre mi me se lo le ' +
    'disponible disponibles libre libres asignado asignados asignacion asignaciones discurso discursos discursante discursantes orador oradores tema temas bosquejo bosquejos congregacion congregaciones ' +
    'anciano ancianos siervo siervos ministerial ministeriales hoy ahora semana pasado pasados ultimo ultimos proxima agenda calendario salida salidas visita visitas va vienen viene habla hablan ' +
-   'todos todas todo toda puede pueden puedo hacer cuanto total resumen nota notas anotacion anotaciones observacion observaciones adicional adicionales verificar revisar ficha cantico canticos cancion canciones').split(' ').forEach(function (w) { STOP[w] = 1; });
+   'todos todas todo toda puede pueden puedo hacer cuanto total resumen nota notas anotacion anotaciones observacion observaciones adicional adicionales verificar revisar ficha cantico canticos cancion canciones vendra vendran venir visitara visitan visitaran llega llegara ira iran sale salen saldra salida salidas donde nos recibe recibira recibimos semana fin').split(' ').forEach(function (w) { STOP[w] = 1; });
 
   var DIAS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
   MESES.forEach(function (m) { STOP[clean(m)] = 1; }); DIAS.forEach(function (d) { STOP[d] = 1; STOP[d + 's'] = 1; });
@@ -235,6 +235,7 @@
   function helpText() {
     return '<b>Puedo responder con los datos cargados en la app:</b><ul>' +
       '<li>Disponibles: <i>«discursantes disponibles en marzo»</i>, <i>«ancianos disponibles este mes de Aguayo»</i></li>' +
+      '<li>Visitas: <i>«¿quién vendrá a Aguayo el 20 de diciembre?»</i>, <i>«salidas de Aguayo en enero»</i>, <i>«quién viene este fin de semana»</i></li>' +
       '<li>Agenda: <i>«próximos discursos»</i>, <i>«quién discursa en abril»</i>, <i>«salidas de Aguayo»</i></li>' +
       '<li>Personas: <i>«teléfono de Juan Pérez»</i>, <i>«ficha de Juan Pérez de Aguayo»</i> (con la congregación si hay nombres repetidos)</li>' +
       '<li>Fecha concreta: <i>«¿Juan Pérez de Aguayo puede el 14 de marzo?»</i> (revisa hoja, salidas, calendario y notas), <i>«quién puede el sábado 14 de marzo»</i></li>' +
@@ -272,6 +273,7 @@
 
   function asigLine(a) {
     var t = a.temaNum ? ' · tema ' + esc(a.temaNum) + (themeTitle(a.temaNum) ? ' (' + esc(themeTitle(a.temaNum)) + ')' : '') : '';
+    var cn = cantOf(spOf(a.nombre, a.origen), a.temaNum); if (cn) t += ' · ♪ ' + esc(cn);
     var h = a.hora && a.hora !== '—' ? ' · ' + esc(a.hora) : '';
     return '<li><b>' + esc(a._date ? fmtDate(a._date) : a.fecha) + '</b> — ' + esc(a.nombre) + ' <span class="dsa-dim">(' + esc(a.origen) + ')</span> → ' + esc(a.destino) + t + h + '</li>';
   }
@@ -439,11 +441,107 @@
     eventsOn(date).forEach(function (e) { out += '<br>⚠ ' + evLine(e); });
     return out;
   }
+  /* ---------- visitas / salidas por congregación y período ---------- */
+  function detectRange(p) {
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    function addD(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return x; }
+    var mon = addD(today, -((today.getDay() + 6) % 7));
+    if (/\besta semana\b/.test(p)) return { start: mon, end: addD(mon, 6), label: 'esta semana' };
+    if (/\bproxima semana\b|\bsemana que viene\b|\bsiguiente semana\b/.test(p)) return { start: addD(mon, 7), end: addD(mon, 13), label: 'la próxima semana' };
+    if (/\bfin de semana\b/.test(p)) {
+      var sat = today.getDay() === 0 ? addD(today, -1) : addD(today, (6 - today.getDay() + 7) % 7);
+      return { start: sat, end: addD(sat, 1), label: 'este fin de semana' };
+    }
+    return null;
+  }
+  function dirVerb(q0) {
+    if (/\bsale\b|\bsalen\b|\bsaldr|\bsalidas?\b/.test(q0)) return 'orig';
+    if (/\bvendr|\bvien|\bvenir\b|\bvisit|\bllega|\brecib/.test(q0)) return 'dest';
+    return 'any';
+  }
+  function dirOf(q0, cong) {
+    var n = clean(cong).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp('\\b(de|desde)\\s+(la\\s+)?(congregacion\\s+)?' + n + '\\b').test(q0)) return 'orig';
+    if (new RegExp('\\b(a|en|para|hacia)\\s+(la\\s+)?(congregacion\\s+)?' + n + '\\b').test(q0)) return 'dest';
+    return dirVerb(q0);
+  }
+  function yearForMonth(idx, yearOpt) {
+    if (yearOpt) return yearOpt;
+    var today = new Date(), ys = {}; today.setHours(0, 0, 0, 0);
+    assignments().forEach(function (a) { if (a._date && a._date.getMonth() === idx) ys[a._date.getFullYear()] = 1; });
+    var arr = Object.keys(ys).map(Number).sort();
+    return arr.filter(function (y) { return new Date(y, idx + 1, 0) >= today; })[0] || arr[arr.length - 1] || today.getFullYear();
+  }
+  function asigCard(a) {
+    var sp = spOf(a.nombre, a.origen), cn = cantOf(sp, a.temaNum);
+    var tema = a.temaNum ? '#' + esc(a.temaNum) + (themeTitle(a.temaNum) ? ' · ' + esc(themeTitle(a.temaNum)) : '') + (cn ? ' · ♪ Cántico <b>' + esc(cn) + '</b>' : '') : 'tema no indicado';
+    var tel = sp ? telLink(sp.telefono) : '';
+    return '<b>' + esc(fmtLong(a._date)) + '</b>' + (a.hora && a.hora !== '—' ? ' · ' + esc(a.hora) : '') + '<br>' +
+      'Orador: <b>' + esc(a.nombre) + '</b>' + (sp ? ' <span class="dsa-dim">· ' + esc(sp.rol || 'Anciano') + '</span>' : '') + '<br>' +
+      'De: ' + esc(a.origen) + ' → Discursa en: <b>' + esc(a.destino) + '</b><br>' +
+      'Discurso: ' + tema + (tel ? '<br>Teléfono: ' + tel : '');
+  }
+  function ansVisita(q0, spec, cong, dir, spks) {
+    var matriz = matrizActual(), assumed = false;
+    if (!cong && dir !== 'any') {
+      if (!matriz) return 'Indica la congregación (por ejemplo «quién viene a Aguayo el 20 de diciembre») o selecciona la matriz en la app.';
+      cong = matriz; assumed = true;
+    }
+    var m = cong ? clean(cong) : '';
+    var base = assignments().filter(function (a) {
+      if (!a._date) return false;
+      if (m) {
+        var d = clean(a.destino) === m, o = clean(a.origen) === m;
+        if (dir === 'dest' ? !d : dir === 'orig' ? !o : !(d || o)) return false;
+      }
+      if (spks && spks.length && !spks.some(function (x) { return clean(a.nombre) === clean(x.nombre) && clean(a.origen) === clean(x.congregacion); })) return false;
+      return true;
+    }).sort(function (a, b) { return a._date - b._date; });
+    var today = new Date(), lo, hi, per; today.setHours(0, 0, 0, 0);
+    if (spec.kind === 'day') { lo = hi = spec.date; per = 'el <b>' + esc(fmtLong(spec.date)) + '</b>'; }
+    else if (spec.kind === 'range') { lo = spec.start; hi = spec.end; per = esc(spec.label) + ' (' + esc(fmtDate(spec.start)) + ' al ' + esc(fmtDate(spec.end)) + ')'; }
+    else if (spec.kind === 'month') { var y = yearForMonth(spec.idx, spec.year); lo = new Date(y, spec.idx, 1); hi = new Date(y, spec.idx + 1, 0); per = 'en <b>' + esc(MESES[spec.idx]) + ' ' + y + '</b>'; }
+    else { lo = today; hi = null; per = '(próximos)'; }
+    var list = base.filter(function (a) { return a._date >= lo && (!hi || a._date <= hi || sameDay(a._date, hi)); });
+    if (spec.kind === 'day') list = base.filter(function (a) { return sameDay(a._date, spec.date); });
+    var what = dir === 'dest' ? 'Visitas a' : dir === 'orig' ? 'Salidas de' : 'Discursos de/en';
+    var who = spks && spks.length ? ' · ' + esc(spks[0].nombre) : '';
+    var head = (cong ? what + ' <b>' + esc(cong) + '</b>' + (assumed ? ' <span class="dsa-dim">(matriz)</span>' : '') : 'Discursos') + who + ' ' + per + ':';
+    var out = head;
+    if (spec.kind === 'upcoming') list = list.slice(0, 8);
+    if (list.length) {
+      out += ' <b>' + list.length + '</b><br>';
+      out += list.length <= 3 ? list.map(asigCard).join('<hr class="dsa-hr">') : '<ul>' + limitList(list.map(asigLine), 20) + '</ul>';
+    } else {
+      out += ' <b>no hay discursos registrados</b>.';
+      var ref = hi || lo, nxt = base.filter(function (a) { return a._date > ref; })[0], prv = base.filter(function (a) { return a._date < lo; }).pop();
+      if (nxt || prv) {
+        out += '<br>' + (nxt ? 'Siguiente registrado:<ul>' + asigLine(nxt) + '</ul>' : '') + (prv ? 'Anterior registrado:<ul>' + asigLine(prv) + '</ul>' : '');
+      }
+      if (spec.kind === 'day') out += '<span class="dsa-dim">Para ver quién puede esa fecha: «quién puede el ' + spec.date.getDate() + ' de ' + MESES[spec.date.getMonth()].toLowerCase() + '».</span>';
+    }
+    if (spec.kind === 'day') eventsOn(spec.date).forEach(function (e) { out += '<br>⚠ ' + evLine(e); });
+    return out;
+  }
+  function ansPersonaAsigFecha(s, date) {
+    var mine = assignments().filter(function (a) { return a._date && clean(a.nombre) === clean(s.nombre) && clean(a.origen) === clean(s.congregacion); }).sort(function (a, b) { return a._date - b._date; });
+    var hit = mine.filter(function (a) { return sameDay(a._date, date); });
+    var out = '<b>' + esc(s.nombre) + '</b> <span class="dsa-dim">· ' + esc(s.rol || 'Anciano') + ' · ' + esc(s.congregacion) + '</span><br>';
+    if (hit.length) return out + hit.map(asigCard).join('<hr class="dsa-hr">');
+    out += 'No tiene discurso registrado el <b>' + esc(fmtLong(date)) + '</b>.';
+    var nx = mine.filter(function (a) { return a._date > date; })[0], pv = mine.filter(function (a) { return a._date < date; }).pop();
+    if (nx) out += '<br>Siguiente:<ul>' + asigLine(nx) + '</ul>';
+    if (pv) out += 'Anterior:<ul>' + asigLine(pv) + '</ul>';
+    return out;
+  }
+
   function ficha(s, q, ctx) {
     ctx = ctx || {};
     var wc = /telefon|numero|celular|whatsapp|llamar|contacto|correo|email/.test(q);
     var wa = /asign|discurs|proxim|cuando|agenda|salida/.test(q);
     var wd = /disponib|libre/.test(q);
+    var askWhere = /donde|\bira\b|\bva\b|\bvan\b|discursar|habl|presenta|\bdara\b|tiene (un )?discurso|tiene programad/.test(q);
+    if (ctx.date && askWhere && !wd && !/pued|podr|ocupad|libre|conflicto/.test(q)) return ansPersonaAsigFecha(s, ctx.date);
     if (ctx.date && !(wc && !wd) && !(wa && !wd && !/pued|podr|ocupad|actividad|conflicto|compromiso|pautad|tiene algo/.test(q))) return ansPersonaFecha(s, ctx.date);
     if (!ctx.date && ctx.mes && ctx.mes.explicit && wd && !wa) return ansPersonaMes(s, ctx.mes);
     return ansPersona(s, q);
@@ -658,6 +756,7 @@
     var mes = date ? { idx: date.getMonth(), explicit: true } : detectMonth(q0);
     var tema = date ? q0.match(/\b(?:tema|bosquejo)\s*(?:n\s*)?(\d{1,3})\b/) : q0.match(/\b(?:tema|bosquejo|discurso|numero|no)\s*(?:n\s*)?(\d{1,3})\b/);
     var ctx = { date: date, mes: mes };
+    var range = date ? null : detectRange(plain(raw));
     var cong = detectCong(q0);
     var q = removeCong(q0, cong);
     var role = roleFilter(q0);
@@ -668,6 +767,11 @@
     if (/\bcuant[oa]s\b|\btotal\b|\bresumen\b|estadistic/.test(q0) && !cong) return ansStats();
 
     var spk = detectSpeakers(q);
+    var visitIntent = /\bvendr|\bvien|\bvenir\b|\bvisit|\bllega|\brecib|\bsale\b|\bsalen\b|\bsaldr|\bsalidas?\b|\bira\b|\biran\b|quien(es)? (discurs|habl|presenta)|que discursos?|cuales discursos?/.test(q0);
+    var avail = /\bpued(e|en)\b|podr|disponib|libre|ocupad|conflicto/.test(q0);
+    var spec = date ? { kind: 'day', date: date } : range ? { kind: 'range', start: range.start, end: range.end, label: range.label } : mes.explicit ? { kind: 'month', idx: mes.idx, year: (q0.match(/\b(20\d{2})\b/) || [])[1] ? +q0.match(/\b(20\d{2})\b/)[1] : 0 } : { kind: 'upcoming' };
+    var vdir = cong ? dirOf(q0, cong) : dirVerb(q0);
+    if (spk.length && cong && vdir === 'dest' && (wantAsig || visitIntent) && !avail) return ansVisita(q0, spec, cong, 'dest', spk);
     var wantNotes = /nota|anotacion|observacion/.test(q0);
     if (spk.length && cong) {
       var sf = spk.filter(function (x) { return clean(x.congregacion) === clean(cong); });
@@ -685,6 +789,7 @@
     }
     if (!cong && /encargad|coordinador/.test(q0) && matrizActual()) return ansCong(matrizActual(), q0);
     if (date && (wantList || /\bpued(e|en)\b|podr|ocupad|conflicto|compromiso|hay alguien/.test(q0))) return ansDisponiblesFecha(date, cong, role);
+    if (!avail && (visitIntent || ((date || range) && wantAsig))) return ansVisita(q0, spec, cong, vdir);
     if (date && wantAsig) return ansAsigFecha(date, cong);
     if (wantNotes) return ansNotas(cong);
     if (wantList) return ansDisponibles(q0, mes, cong, role);
