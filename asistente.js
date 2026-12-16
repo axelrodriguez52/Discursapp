@@ -209,7 +209,7 @@
   }
 
   /* ---------- respuestas ---------- */
-  var CHIPS = ['Disponibles este mes', 'Próximos discursos', '¿Qué puedes hacer?'];
+  var CHIPS = ['Disponibles este mes', 'Próximos discursos', 'PDF de discursos', '¿Qué puedes hacer?'];
 
   function matrizActual() {
     var m = String(W.matrizCong || '').trim();
@@ -240,6 +240,7 @@
       '<li>Notas: <i>«notas de Juan Pérez de Aguayo»</i>, <i>«discursantes con notas»</i>, <i>«notas de Aguayo»</i></li>' +
       '<li>Congregaciones: <i>«encargado de Aguayo»</i>, <i>«horario de Aguayo»</i></li>' +
       '<li>Bosquejos: <i>«tema 45»</i>, <i>«quién tiene el bosquejo 45»</i></li>' +
+      '<li>PDF: <i>«pdf de discursos»</i> (próximos), <i>«pdf de discursos de marzo»</i>, <i>«pdf de todos los discursos»</i>: solicitados por la matriz y los de la matriz solicitados por otras congregaciones</li>' +
       '<li>Resumen: <i>«cuántos discursantes hay»</i></li></ul>';
   }
 
@@ -481,6 +482,155 @@
       'Congregaciones con discursantes: <b>' + Object.keys(cs).length + '</b><br>Discursos próximos registrados: <b>' + up + '</b>';
   }
 
+  /* ---------- PDF sin dependencias (texto + tablas) ---------- */
+  var HW_REG = '278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 1015 667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 333 556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 556 556 333 500 278 556 500 722 500 500 500 334 260 334 584'.split(' ');
+  var HW_BOLD = '278 333 474 556 556 889 722 238 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 333 333 584 584 584 611 975 722 722 722 722 667 611 778 722 278 556 722 611 833 722 778 667 778 722 667 611 722 667 944 667 667 611 333 278 333 584 556 333 556 611 556 611 556 333 611 611 278 278 556 278 889 611 611 611 611 389 556 333 611 556 778 556 556 500 389 280 389 584'.split(' ');
+  var WIN = { 8211: 150, 8212: 151, 8216: 145, 8217: 146, 8220: 147, 8221: 148, 8230: 133, 8226: 149 };
+  function pdfChar(c) {
+    if (c === 40 || c === 41 || c === 92) return '\\' + String.fromCharCode(c);
+    if (c >= 32 && c < 127) return String.fromCharCode(c);
+    var w = WIN[c] || ((c >= 160 && c <= 255) ? c : 0);
+    return w ? '\\' + ('00' + w.toString(8)).slice(-3) : '?';
+  }
+  function pdfEsc(str) { var o = ''; for (var i = 0; i < str.length; i++) o += pdfChar(str.charCodeAt(i)); return o; }
+  function cw(ch, bold) {
+    var c = ch.charCodeAt(0);
+    if (c > 126 || c < 32) { var b = ch.normalize('NFD').charAt(0); c = b.charCodeAt(0); if (c > 126 || c < 32) return 556; }
+    return +(bold ? HW_BOLD : HW_REG)[c - 32];
+  }
+  function tw(str, size, bold) { var w = 0; for (var i = 0; i < str.length; i++) w += cw(str.charAt(i), bold); return w * size / 1000; }
+  function wrapText(text, width, size, bold, maxLines) {
+    var words = String(text == null ? '' : text).replace(/\s+/g, ' ').trim().split(' '), lines = [], cur = '';
+    function push(l) { lines.push(l); }
+    words.forEach(function (w) {
+      while (tw(w, size, bold) > width) {
+        var k = w.length; while (k > 1 && tw(w.slice(0, k), size, bold) > width) k--;
+        if (cur) { push(cur); cur = ''; }
+        push(w.slice(0, k)); w = w.slice(k);
+      }
+      var t = cur ? cur + ' ' + w : w;
+      if (tw(t, size, bold) <= width) cur = t; else { push(cur); cur = w; }
+    });
+    if (cur || !lines.length) push(cur);
+    if (lines.length > maxLines) {
+      lines = lines.slice(0, maxLines);
+      var last = lines[maxLines - 1];
+      while (last.length > 1 && tw(last + '...', size, bold) > width) last = last.slice(0, -1);
+      lines[maxLines - 1] = last + '...';
+    }
+    return lines;
+  }
+  function buildPdf(model) {
+    var PW = 842, PH = 595, M = 36, pages = [], cur, y, F = function (n) { return (Math.round(n * 100) / 100).toString(); };
+    function newPage() { cur = []; pages.push(cur); y = PH - M; }
+    function text(x, yy, str, size, bold, gray) {
+      cur.push('BT ' + (gray != null ? F(gray) + ' g ' : '0 g ') + '/F' + (bold ? 2 : 1) + ' ' + size + ' Tf ' + F(x) + ' ' + F(yy) + ' Td (' + pdfEsc(str) + ') Tj ET');
+    }
+    function rule(yy) { cur.push('0.78 G 0.5 w ' + M + ' ' + F(yy) + ' m ' + (PW - M) + ' ' + F(yy) + ' l S'); }
+    var cols = model.cols, total = cols.reduce(function (a, c) { return a + c.w; }, 0), k = (PW - 2 * M) / total;
+    cols = cols.map(function (c) { return { h: c.h, w: c.w * k }; });
+    function header(sec) {
+      cur.push('0.92 g ' + M + ' ' + F(y - 16) + ' ' + F(PW - 2 * M) + ' 16 re f');
+      var x = M; cols.forEach(function (c, i) { text(x + 4, y - 11.5, i === 3 ? sec.h3 : c.h, 8.5, true); x += c.w; });
+      y -= 16;
+    }
+    newPage();
+    text(M, y - 14, model.title, 16, true); y -= 22;
+    model.sub.forEach(function (l) { text(M, y - 9, l, 9, false, 0.35); y -= 12; });
+    y -= 8;
+    model.sections.forEach(function (sec) {
+      if (y - 70 < M + 20) newPage();
+      text(M, y - 11, sec.title, 12, true); y -= 18;
+      if (!sec.rows.length) { text(M, y - 9, sec.empty, 9, false, 0.4); y -= 20; return; }
+      header(sec);
+      sec.rows.forEach(function (r) {
+        var cells = r.map(function (c, i) { return wrapText(c, cols[i].w - 8, 8.5, false, 3); });
+        var n = Math.max.apply(null, cells.map(function (c) { return c.length; })), h = n * 10.5 + 6;
+        if (y - h < M + 22) { newPage(); header(sec); }
+        var x = M;
+        cells.forEach(function (lines, i) { lines.forEach(function (l, j) { text(x + 4, y - 10 - j * 10.5, l, 8.5, false); }); x += cols[i].w; });
+        y -= h; rule(y);
+      });
+      y -= 16;
+    });
+    var N = pages.length;
+    pages.forEach(function (pg, i) {
+      cur = pg;
+      text(M, 20, model.footer, 8, false, 0.45);
+      var t = 'Página ' + (i + 1) + ' de ' + N; text(PW - M - tw(t, 8, false), 20, t, 8, false, 0.45);
+    });
+    var objs = ['', '<< /Type /Catalog /Pages 2 0 R >>', '', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];
+    var kids = [];
+    pages.forEach(function (pg, i) {
+      var cn = 5 + i * 2, pn = 6 + i * 2, body = pg.join('\n');
+      objs[cn] = '<< /Length ' + body.length + ' >>\nstream\n' + body + '\nendstream';
+      objs[pn] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + PW + ' ' + PH + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' + cn + ' 0 R >>';
+      kids.push(pn + ' 0 R');
+    });
+    objs[2] = '<< /Type /Pages /Kids [' + kids.join(' ') + '] /Count ' + N + ' >>';
+    var out = '%PDF-1.4\n', offs = [];
+    for (var i = 1; i < objs.length; i++) { offs[i] = out.length; out += i + ' 0 obj\n' + objs[i] + '\nendobj\n'; }
+    var xr = out.length;
+    out += 'xref\n0 ' + objs.length + '\n0000000000 65535 f \n';
+    for (var j = 1; j < objs.length; j++) out += ('0000000000' + offs[j]).slice(-10) + ' 00000 n \n';
+    out += 'trailer\n<< /Size ' + objs.length + ' /Root 1 0 R >>\nstartxref\n' + xr + '\n%%EOF';
+    var bytes = new Uint8Array(out.length);
+    for (var b = 0; b < out.length; b++) bytes[b] = out.charCodeAt(b) & 255;
+    return { bytes: bytes, pages: N };
+  }
+  function fmtPdfDate(d) {
+    try { return d.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(/[.,]/g, ''); } catch (e) { return d.toDateString(); }
+  }
+  function phoneOf(nombre, cong) {
+    var f = speakers().filter(function (x) { return clean(x.nombre) === clean(nombre) && clean(x.congregacion) === clean(cong); })[0];
+    return f && f.telefono && f.telefono !== '—' ? f.telefono : '';
+  }
+  function ansPdf(q0, mes) {
+    var matriz = matrizActual();
+    if (!matriz) return 'Primero selecciona la <b>congregación matriz</b> en la app para generar el listado.';
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var all = assignments().filter(function (a) { return a._date; });
+    var ym = q0.match(/\b(20\d{2})\b/), label, keep;
+    if (/\btodos?\b|historial|completo/.test(q0)) { label = 'Todos los registros'; keep = function () { return true; }; }
+    else if (mes.explicit) {
+      var years = {}; all.forEach(function (a) { if (a._date.getMonth() === mes.idx) years[a._date.getFullYear()] = 1; });
+      var ys = Object.keys(years).map(Number).sort(), yr = ym ? +ym[1] : null;
+      if (!yr) { yr = ys.filter(function (y) { return new Date(y, mes.idx + 1, 0) >= today; })[0] || ys[ys.length - 1] || today.getFullYear(); }
+      label = MESES[mes.idx] + ' ' + yr; keep = function (a) { return a._date.getMonth() === mes.idx && a._date.getFullYear() === yr; };
+    } else if (ym) { label = 'Año ' + ym[1]; keep = function (a) { return a._date.getFullYear() === +ym[1]; }; }
+    else { label = 'Próximos discursos (desde hoy)'; keep = function (a) { return a._date >= today; }; }
+    var m = clean(matriz), per = all.filter(keep).sort(function (a, b) { return a._date - b._date; });
+    var recib = per.filter(function (a) { return clean(a.destino) === m && clean(a.origen) !== m; });
+    var salen = per.filter(function (a) { return clean(a.origen) === m && clean(a.destino) !== m; });
+    var internos = per.filter(function (a) { return clean(a.origen) === m && clean(a.destino) === m; }).length;
+    function row(a, other) {
+      return [fmtPdfDate(a._date), a.hora && a.hora !== '—' ? a.hora : '', a.nombre, other, a.temaNum ? '#' + a.temaNum + (themeTitle(a.temaNum) ? ' ' + themeTitle(a.temaNum) : '') : '', phoneOf(a.nombre, a.origen)];
+    }
+    var now = new Date();
+    var model = {
+      title: 'Discursos · ' + matriz,
+      sub: ['Período: ' + label, 'Encargado de discursos: ' + (encargadoDe(matriz) || 'no registrado')],
+      footer: 'DiscursApp · Generado el ' + fmtPdfDate(now) + ' ' + ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2),
+      cols: [{ h: 'Fecha', w: 105 }, { h: 'Hora', w: 55 }, { h: 'Orador', w: 150 }, { h: '', w: 150 }, { h: 'Tema', w: 235 }, { h: 'Teléfono', w: 75 }],
+      sections: []
+    };
+    function sec(title, rows, h3, other) {
+      model.sections.push({ title: title + ' (' + rows.length + ')', h3: h3, empty: 'Sin discursos en este período.', rows: rows.map(function (a) { return row(a, other(a)); }) });
+    }
+    sec('Solicitados por ' + matriz + ' (oradores de otras congregaciones que la visitan)', recib, 'Congregación del orador', function (a) { return a.origen; });
+    sec('De ' + matriz + ' solicitados por otras congregaciones (oradores que salen)', salen, 'Congregación solicitante', function (a) { return a.destino; });
+    var pdf = buildPdf(model), fname = ('Discursos_' + matriz + '_' + label).replace(/[^A-Za-z0-9ÁÉÍÓÚáéíóúÑñ]+/g, '_').replace(/^_|_$/g, '') + '.pdf';
+    var url = '';
+    try { url = URL.createObjectURL(new Blob([pdf.bytes], { type: 'application/pdf' })); } catch (e) {}
+    W.__dsUltimoPdf = { bytes: pdf.bytes, name: fname };
+    var out = 'Listado de <b>' + esc(matriz) + '</b> · ' + esc(label) + '<ul><li>Solicitados por ' + esc(matriz) + ': <b>' + recib.length + '</b></li><li>De ' + esc(matriz) + ' solicitados por otras congregaciones: <b>' + salen.length + '</b></li></ul>';
+    if (internos) out += '<span class="dsa-dim">' + internos + ' discurso(s) dentro de la propia matriz no se incluyen.</span><br>';
+    if (url) out += '<a class="dsa-pick" href="' + url + '" download="' + esc(fname) + '">⬇ Descargar PDF</a> <a class="dsa-pick" href="' + url + '" target="_blank" rel="noopener">Abrir</a>';
+    else out += 'No pude crear el archivo en este navegador.';
+    if (!recib.length && !salen.length) out += '<br><span class="dsa-dim">No hay discursos en ese período; prueba «pdf de todos los discursos» o indica un mes.</span>';
+    return out;
+  }
+
   function responder(raw) {
     var q0 = clean(raw);
     if (!q0) return '';
@@ -488,6 +638,7 @@
       return 'Aún no hay datos cargados. Sincroniza Google Sheets o carga el Excel y vuelve a preguntar.';
     }
     if (/^(hola|buenas?|buenos dias|saludos)\b/.test(q0)) return saludo();
+    if (/\bpdf\b|exportar|descargar|imprimir/.test(q0)) return ansPdf(q0, detectMonth(q0));
     if (/\bayuda\b|que puedes|que sabes|como funcionas/.test(q0)) return helpText();
 
     if (pending !== null && pickSets[pending]) {
