@@ -21,7 +21,7 @@
    'telefono numero celular whatsapp contacto encargado coordinador horario hora tiene tienen dime dame muestrame mostrar ver lista listar listado informacion info datos sobre mi me se lo le ' +
    'disponible disponibles libre libres asignado asignados asignacion asignaciones discurso discursos discursante discursantes orador oradores tema temas bosquejo bosquejos congregacion congregaciones ' +
    'anciano ancianos siervo siervos ministerial ministeriales hoy ahora semana pasado pasados ultimo ultimos proxima agenda calendario salida salidas visita visitas va vienen viene habla hablan ' +
-   'todos todas todo toda puede pueden puedo hacer cuanto total resumen nota notas anotacion anotaciones observacion observaciones adicional adicionales verificar revisar ficha').split(' ').forEach(function (w) { STOP[w] = 1; });
+   'todos todas todo toda puede pueden puedo hacer cuanto total resumen nota notas anotacion anotaciones observacion observaciones adicional adicionales verificar revisar ficha cantico canticos cancion canciones').split(' ').forEach(function (w) { STOP[w] = 1; });
 
   var DIAS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
   MESES.forEach(function (m) { STOP[clean(m)] = 1; }); DIAS.forEach(function (d) { STOP[d] = 1; STOP[d + 's'] = 1; });
@@ -121,6 +121,7 @@
     speakers().forEach(function (s) { add(s.congregacion); });
     return out;
   }
+  function cantOf(sp, n) { var c = sp && sp.canticos ? sp.canticos[String(n)] : ''; return c ? String(c) : ''; }
   function contactOf(cong) {
     var m = W.contactsMap || {};
     return m[norm(cong)] || null;
@@ -239,7 +240,7 @@
       '<li>Fecha concreta: <i>«¿Juan Pérez de Aguayo puede el 14 de marzo?»</i> (revisa hoja, salidas, calendario y notas), <i>«quién puede el sábado 14 de marzo»</i></li>' +
       '<li>Notas: <i>«notas de Juan Pérez de Aguayo»</i>, <i>«discursantes con notas»</i>, <i>«notas de Aguayo»</i></li>' +
       '<li>Congregaciones: <i>«encargado de Aguayo»</i>, <i>«horario de Aguayo»</i></li>' +
-      '<li>Bosquejos: <i>«tema 45»</i>, <i>«quién tiene el bosquejo 45»</i></li>' +
+      '<li>Bosquejos y cánticos: <i>«tema 45»</i>, <i>«cánticos de Juan Pérez de Aguayo»</i></li>' +
       '<li>PDF: <i>«pdf de discursos»</i> (próximos), <i>«pdf de discursos de marzo»</i>, <i>«pdf de todos los discursos»</i>: solicitados por la matriz y los de la matriz solicitados por otras congregaciones</li>' +
       '<li>Resumen: <i>«cuántos discursantes hay»</i></li></ul>';
   }
@@ -317,12 +318,12 @@
     var wantAsig = /asign|discurs|proxim|cuando|agenda|salida/.test(q);
     var wantDisp = /disponib|libre/.test(q);
     var wantNotes = /nota|anotacion|observacion/.test(q);
-    var wantTemas = /tema|bosquejo/.test(q);
+    var wantTemas = /tema|bosquejo|cantic|cancion/.test(q);
     var out = '<b>' + esc(s.nombre) + '</b> <span class="dsa-dim">· ' + esc(s.rol || 'Anciano') + ' · ' + esc(s.congregacion) + '</span><br>';
     if (wantNotes && !wantContact && !wantAsig && !wantDisp) return out + notesHtml(s);
     if (wantTemas && !wantContact && !wantAsig && !wantDisp) {
       var tl = (s.temas || []).map(function (t) { return Number(t); }).filter(function (t) { return !isNaN(t); }).sort(function (a, b) { return a - b; });
-      return out + 'Bosquejos (' + tl.length + '):' + (tl.length ? '<ul>' + limitList(tl.map(function (t) { return '<li>' + t + (themeTitle(t) ? ' <span class="dsa-dim">· ' + esc(themeTitle(t)) + '</span>' : '') + '</li>'; }), 30) + '</ul>' : ' ninguno.<br>') + notesHtml(s);
+      return out + 'Bosquejos (' + tl.length + '):' + (tl.length ? '<ul>' + limitList(tl.map(function (t) { return '<li><b>' + t + '</b>' + (cantOf(s, t) ? ' · ♪ Cántico <b>' + esc(cantOf(s, t)) + '</b>' : '') + (themeTitle(t) ? ' <span class="dsa-dim">· ' + esc(themeTitle(t)) + '</span>' : '') + '</li>'; }), 30) + '</ul>' : ' ninguno.<br>') + notesHtml(s);
     }
     var tel = telLink(s.telefono), mail = s.email && s.email !== '—' ? esc(s.email) : '';
     out += 'Teléfono: ' + (tel || '—') + (mail ? '<br>Email: ' + mail : '') + '<br>';
@@ -341,7 +342,7 @@
     }
     if (!wantDisp) {
       var temas = (s.temas || []).map(function (t) { return Number(t); }).filter(function (t) { return !isNaN(t); });
-      if (!wantAsig && temas.length) out += 'Bosquejos (' + temas.length + '): ' + esc(temas.join(', ')) + '<br>';
+      if (!wantAsig && temas.length) out += 'Bosquejos (' + temas.length + ', ♪ = cántico): ' + esc(temas.map(function (t) { return t + (cantOf(s, t) ? ' (♪' + cantOf(s, t) + ')' : ''); }).join(', ')) + '<br>';
       var mine = assignments().filter(function (a) { return clean(a.nombre) === clean(s.nombre) && clean(a.origen) === clean(s.congregacion); }).sort(function (a, b) { return a._date - b._date; });
       var today = new Date(); today.setHours(0, 0, 0, 0);
       var up = mine.filter(function (a) { return a._date >= today; }), old = mine.filter(function (a) { return a._date < today; });
@@ -467,7 +468,7 @@
     var asg = assignments().filter(function (a) { return Number(a.temaNum) === Number(num); }).sort(function (a, b) { return b._date - a._date; });
     var out = '<b>Tema ' + esc(num) + '</b>' + (title ? ': ' + esc(title) : '') + '<br>';
     out += 'Lo tienen <b>' + holders.length + '</b> discursante(s)';
-    if (holders.length) out += '<ul>' + limitList(holders.sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); }).map(function (s) { return '<li>' + esc(s.nombre) + ' <span class="dsa-dim">· ' + esc(s.congregacion) + '</span></li>'; }), 15) + '</ul>';
+    if (holders.length) out += '<ul>' + limitList(holders.sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); }).map(function (s) { return '<li>' + esc(s.nombre) + ' <span class="dsa-dim">· ' + esc(s.congregacion) + '</span>' + (cantOf(s, num) ? ' · ♪ Cántico <b>' + esc(cantOf(s, num)) + '</b>' : '') + '</li>'; }), 15) + '</ul>';
     if (asg.length) out += 'Últimas veces presentado:<ul>' + limitList(asg.map(asigLine), 4) + '</ul>';
     return out;
   }
@@ -581,6 +582,7 @@
   function fmtPdfDate(d) {
     try { return d.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(/[.,]/g, ''); } catch (e) { return d.toDateString(); }
   }
+  function spOf(nombre, cong) { return speakers().filter(function (x) { return clean(x.nombre) === clean(nombre) && clean(x.congregacion) === clean(cong); })[0]; }
   function phoneOf(nombre, cong) {
     var f = speakers().filter(function (x) { return clean(x.nombre) === clean(nombre) && clean(x.congregacion) === clean(cong); })[0];
     return f && f.telefono && f.telefono !== '—' ? f.telefono : '';
@@ -604,7 +606,7 @@
     var salen = per.filter(function (a) { return clean(a.origen) === m && clean(a.destino) !== m; });
     var internos = per.filter(function (a) { return clean(a.origen) === m && clean(a.destino) === m; }).length;
     function row(a, other) {
-      return [fmtPdfDate(a._date), a.hora && a.hora !== '—' ? a.hora : '', a.nombre, other, a.temaNum ? '#' + a.temaNum + (themeTitle(a.temaNum) ? ' ' + themeTitle(a.temaNum) : '') : '', phoneOf(a.nombre, a.origen)];
+      return [fmtPdfDate(a._date), a.hora && a.hora !== '—' ? a.hora : '', a.nombre, other, a.temaNum ? '#' + a.temaNum + (themeTitle(a.temaNum) ? ' ' + themeTitle(a.temaNum) : '') + (cantOf(spOf(a.nombre, a.origen), a.temaNum) ? ' · Cántico ' + cantOf(spOf(a.nombre, a.origen), a.temaNum) : '') : '', phoneOf(a.nombre, a.origen)];
     }
     var now = new Date();
     var model = {
