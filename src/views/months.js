@@ -152,8 +152,8 @@ function renderRegTemas(sp) {
             ? `🔴 No disponible en ${mesSel}${binfo?.fromMonth && binfo.fromMonth !== 'TODOS' ? ` (bloqueado desde ${binfo.fromMonth})` : ''}`
             : (isBlockedAnywhere && binfo?.fromMonth
                 ? `✓ Disponible en ${mesSel} (bloqueado desde ${binfo.fromMonth})`
-                : `#${t}${themesMap[t] ? ' — ' + themesMap[t].substring(0,40) + (themesMap[t].length > 40 ? '…' : '') : ''}`);
-        return `<button class="reg-tema-btn ${bl ? 'blocked' : ''}" data-tema="${escHtml(t)}" onclick="${bl ? '' : `selectRegTema('${escJs(t)}')`}" title="${escHtml(tooltipBlocked)}">#${t}${bl ? ' 🔴' : (isBlockedAnywhere ? ' ⚠️' : '')}</button>`;
+                : `#${t}${themesMap[t] ? ' — ' + themesMap[t].substring(0,40) + (themesMap[t].length > 40 ? '…' : '') : ''}${cantTxt(sp, t)}`);
+        return `<button class="reg-tema-btn ${bl ? 'blocked' : ''}" data-tema="${escHtml(t)}" onclick="${bl ? '' : `selectRegTema('${escJs(t)}')`}" title="${escHtml(tooltipBlocked)}">#${t}${bl ? ' 🔴' : (isBlockedAnywhere ? ' ⚠️' : '')}${sp.canticos && sp.canticos[t] ? ` <small>♪${sp.canticos[t]}</small>` : ''}</button>`;
     }).join('');
     // Restaurar la selección si el bosquejo elegido sigue visible
     if (regState.tema) {

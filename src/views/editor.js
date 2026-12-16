@@ -58,7 +58,7 @@ function renderEditorView() {
         const realIdx = globalSpeakers.indexOf(s);
         const dispCount = Object.values(s.disponibilidad || {}).filter(v => v && v.toLowerCase().includes('disponible') && !v.toLowerCase().includes('no')).length;
         const temasHtml = (s.temas || []).length
-            ? s.temas.map(n => `<span style="display:inline-block;background:var(--accent-dim);border:1px solid rgba(0,113,227,0.2);border-radius:4px;padding:2px 6px;font-size:11px;font-weight:600;color:var(--accent);margin:2px;">#${n} ${escHtml(themesMap[n] || '')}</span>`).join(' ')
+            ? s.temas.map(n => `<span style="display:inline-block;background:var(--accent-dim);border:1px solid rgba(0,113,227,0.2);border-radius:4px;padding:2px 6px;font-size:11px;font-weight:600;color:var(--accent);margin:2px;">#${n} ${escHtml(themesMap[n] || '')}${cantTxt(s, n)}</span>`).join(' ')
             : '<span style="font-size:11px;color:var(--text-3);">Sin bosquejos</span>';
         return `<div class="editor-card">
             <div class="ec-role">${escHtml(s.rol)}</div>

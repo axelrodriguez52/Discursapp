@@ -106,6 +106,7 @@ function parseBlockSheet(rows, congName) {
                 notas:        '—',
                 _anchorRow:   i + 1, // fila 1-based de la etiqueta "Nombre"
                 temas:        [],
+                canticos:     {}, // N° de bosquejo → N° de cántico (columnas D y F)
                 _temaSlots:   [null,null,null,null,null,null,null,null,null,null,null,null,null,null], // C(0-6), E(0-6)
                 disponibilidad: {}
             };
@@ -134,12 +135,23 @@ function parseBlockSheet(rows, congName) {
                     }
 
                     // Bosquejo slots: columnas C (idx2) y E (idx4), offsets 0-6
+                    // Cánticos: columnas D (idx3) y F (idx5) acompañan a C y E
                     const offset = sub - i;
                     if (offset >= 0 && offset <= 6) {
                         const tC = safeTemaNum(sr[2]);
                         const tE = safeTemaNum(sr[4]);
-                        if (tC !== null) { sp._temaSlots[offset] = tC; sp.temas.push(tC); }
-                        if (tE !== null) { sp._temaSlots[offset + 7] = tE; sp.temas.push(tE); }
+                        const cantC = safeTemaNum(sr[3]);
+                        const cantE = safeTemaNum(sr[5]);
+                        if (tC !== null) {
+                            sp._temaSlots[offset] = tC;
+                            sp.temas.push(tC);
+                            if (cantC !== null) sp.canticos[tC] = cantC;
+                        }
+                        if (tE !== null) {
+                            sp._temaSlots[offset + 7] = tE;
+                            sp.temas.push(tE);
+                            if (cantE !== null) sp.canticos[tE] = cantE;
+                        }
                     }
 
                     // Disponibilidad: columna G (mes) + H (estado)
@@ -211,4 +223,16 @@ function parseBlockSheet(rows, congName) {
 Object.assign(window, {
   processExcelRaw,
   parseBlockSheet,
+
+  // Cántico asociado a un bosquejo (columnas D/F de la hoja).
+  cantTxt(sp, n) {
+    const c = sp && sp.canticos ? sp.canticos[n] : '';
+    return c ? ` · ♪ Can. ${c}` : '';
+  },
+  cantBadge(sp, n) {
+    const c = sp && sp.canticos ? sp.canticos[n] : '';
+    return c
+      ? `<span style="margin-left:6px;font-size:10px;font-weight:700;color:var(--accent);background:var(--accent-dim);border-radius:4px;padding:1px 6px;white-space:nowrap;align-self:center;">♪ Can. ${c}</span>`
+      : '';
+  },
 });

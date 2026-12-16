@@ -186,7 +186,7 @@ function openBsqTemaDetail(themeKey) {
             <span style="flex-shrink:0;">${getPhotoMini(s.nombre, s.congregacion)}</span>
             <div class="stat-list-info">
                 <div class="stat-list-name">${escHtml(s.nombre)} ${ratingBadgeHtml(getSpeakerRating(s.nombre, s.congregacion), true)}</div>
-                <div class="stat-list-sub">${escHtml(s.congregacion)}${s.rol ? ' · ' + escHtml(s.rol) : ''}</div>
+                <div class="stat-list-sub">${escHtml(s.congregacion)}${s.rol ? ' · ' + escHtml(s.rol) : ''}${cantTxt(s, themeKey)}</div>
             </div>
         </div>`;
     }).join('');

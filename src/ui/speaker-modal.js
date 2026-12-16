@@ -68,7 +68,7 @@ function buildSpeakerModalHTML(s, cong, backButton) {
             const bl = isThemeBlockedAtAll(t);
             const binfo = blockedThemes[t.toString()];
             const blLabel = bl ? (binfo?.fromMonth === 'TODOS' ? '(NO DISP. — todos los meses)' : `(No disp. desde ${binfo?.fromMonth || '?'})`) : '';
-            return `<div class="theme-row ${bl ? 'blocked-row' : ''}"><span class="theme-num ${bl ? 'blocked-num' : ''}">#${t}${bl ? ' 🔴' : ''}</span><span class="theme-title-text" style="${bl ? 'color:#c0392b;' : ''}">${escHtml(themesMap[t]||'Catálogo no cargado')}${bl ? ` <b style="font-size:10px;">${escHtml(blLabel)}</b>` : ''}</span></div>`;
+            return `<div class="theme-row ${bl ? 'blocked-row' : ''}"><span class="theme-num ${bl ? 'blocked-num' : ''}">#${t}${bl ? ' 🔴' : ''}</span><span class="theme-title-text" style="${bl ? 'color:#c0392b;' : ''}">${escHtml(themesMap[t]||'Catálogo no cargado')}${bl ? ` <b style="font-size:10px;">${escHtml(blLabel)}</b>` : ''}</span>${cantBadge(s, t)}</div>`;
         }).join('')}</div></div>
         <div class="info-box" style="margin-top:12px;"><div class="box-label">Disponibilidad por Mes</div><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;">${MESES.map(mes => {
             const val = (s.disponibilidad[mes] || '').toLowerCase();

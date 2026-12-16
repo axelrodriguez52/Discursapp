@@ -108,6 +108,8 @@ export default function RootLayout({ children }) {
       </head>
       <body>
         {children}
+        {/* Asistente local (panel 💬): IIFE autosuficiente, solo lee globals de la app. */}
+        <script src="asistente.js" defer />
       </body>
     </html>
   );
