@@ -26,27 +26,80 @@ function onRegMesChange() {
     // Sincronizar selector superior
     document.getElementById('month-selector').value = mes;
     regState = { mes, discursante: null, tema: '', cong: '', fecha: '' };
+    const selDisc = document.getElementById('reg-discursante');
+    if (selDisc) selDisc.value = '';
     poblarDiscursantesDelMes(mes);
     resetDesdeDiscursante();
     actualizarSteps();
 }
 
-function poblarDiscursantesDelMes(mes) {
-    const sel = document.getElementById('reg-discursante');
-    const unique = Array.from(new Map(globalSpeakers.map(s => [s.nombre + s.congregacion, s])).values());
-    const libres = unique.filter(s =>
-        s.disponibilidad[mes] === 'disponible' &&
-        !allAssignments.some(a =>
-            normalizeStr(a.nombre) === normalizeStr(s.nombre) &&
-            a.fecha.toLowerCase().includes(mes.substring(0,3).toLowerCase())
-        )
-    ).sort((a,b) => a.nombre.localeCompare(b.nombre));
+let _regDiscPool = [];
 
-    if (!libres.length) {
-        sel.innerHTML = '<option value="">— Sin oradores disponibles este mes —</option>';
+function poblarDiscursantesDelMes(mes) {
+    const unique = Array.from(new Map(globalSpeakers.map(s => [s.nombre + s.congregacion, s])).values());
+    const mesPrefijo = mes.substring(0,3).toLowerCase();
+    _regDiscPool = unique.map(s => {
+        const libre = s.disponibilidad[mes] === 'disponible' &&
+            !allAssignments.some(a =>
+                normalizeStr(a.nombre) === normalizeStr(s.nombre) &&
+                a.fecha.toLowerCase().includes(mesPrefijo)
+            );
+        return { s, libre };
+    });
+    aplicarFiltroDisc();
+}
+
+// Buscador del paso 2: consulta TODOS los campos del orador en la hoja
+// (nombre, congregación, rol, teléfono y bosquejos por N° o título).
+function onRegDiscSearchInput() {
+    aplicarFiltroDisc();
+}
+
+function aplicarFiltroDisc() {
+    const sel = document.getElementById('reg-discursante');
+    if (!sel) return;
+    const mes = document.getElementById('reg-mes').value || '';
+    const q = normalizeStr((document.getElementById('reg-disc-search')?.value || '').trim());
+    const mostrarTodos = !!document.getElementById('reg-disc-all')?.checked;
+
+    let pool = _regDiscPool;
+    if (!mostrarTodos) pool = pool.filter(p => p.libre);
+    if (q) {
+        const esNum = /^\d+$/.test(q);
+        pool = pool.filter(({ s }) =>
+            normalizeStr(s.nombre).includes(q) ||
+            normalizeStr(s.congregacion).includes(q) ||
+            normalizeStr(s.rol).includes(q) ||
+            normalizeStr(s.telefono).includes(q) ||
+            (s.temas || []).some(t => esNum ? String(t) === q : normalizeStr(themesMap[t] || '').includes(q))
+        );
+    }
+    pool.sort((a, b) => a.s.nombre.localeCompare(b.s.nombre));
+
+    const prev = sel.value;
+    if (!pool.length) {
+        sel.innerHTML = (q || mostrarTodos)
+            ? '<option value="">— Sin coincidencias —</option>'
+            : '<option value="">— Sin oradores disponibles este mes —</option>';
     } else {
         sel.innerHTML = '<option value="">— Selecciona un orador —</option>' +
-            libres.map(s => `<option value="${escHtml(s.nombre)}|${escHtml(s.congregacion)}">${escHtml(s.nombre)} (${escHtml(s.congregacion)})</option>`).join('');
+            pool.map(({ s, libre }) => {
+                let sufijo = '';
+                if (!libre && mostrarTodos) {
+                    const estado = (s.disponibilidad[mes] || '').toLowerCase();
+                    sufijo = estado === 'asignado' ? ' · 🟡 Asignado' : ' · ⚪ Sin estado';
+                }
+                return `<option value="${escHtml(s.nombre)}|${escHtml(s.congregacion)}">${escHtml(s.nombre)} (${escHtml(s.congregacion)})${sufijo}</option>`;
+            }).join('');
+    }
+
+    // Conservar la selección mientras siga en la lista; si el filtro la saca, limpiar
+    if (prev && [...sel.options].some(o => o.value === prev)) {
+        sel.value = prev;
+    } else if (prev) {
+        regState.discursante = null; regState.tema = '';
+        resetDesdeDiscursante();
+        actualizarSteps();
     }
 }
 
@@ -61,18 +114,35 @@ function onRegDiscursanteChange() {
             || globalSpeakers.find(s => normalizeStr(s.nombre) === normalizeStr(nombre) && normalizeStr(s.congregacion) === normalizeStr(cong));
     if (!sp) { actualizarSteps(); return; }
     regState.discursante = sp;
+    const ts = document.getElementById('reg-tema-search');
+    if (ts) { ts.value = ''; ts.disabled = false; }
     renderRegTemas(sp);
     actualizarSteps();
 }
 
+let _regSpActual = null;
+
 function renderRegTemas(sp) {
+    _regSpActual = sp;
     const grid = document.getElementById('reg-temas-grid');
     grid.classList.remove('disabled');
+    const ts = document.getElementById('reg-tema-search');
+    if (ts) ts.disabled = false;
     if (!sp.temas.length) {
         grid.innerHTML = '<span class="reg-temas-empty">Este orador no tiene bosquejos registrados.</span>';
         return;
     }
-    grid.innerHTML = sp.temas.map(t => {
+    // Filtro del paso 3: por número (#42) o por título del bosquejo
+    const q = normalizeStr((document.getElementById('reg-tema-search')?.value || '').trim());
+    const esNum = /^\d+$/.test(q);
+    const temas = q
+        ? sp.temas.filter(t => esNum ? String(t) === q : normalizeStr(themesMap[t] || '').includes(q))
+        : sp.temas;
+    if (!temas.length) {
+        grid.innerHTML = `<span class="reg-temas-empty">Sin bosquejos que coincidan con “${escHtml(q)}”.</span>`;
+        return;
+    }
+    grid.innerHTML = temas.map(t => {
         const mesSel = document.getElementById('reg-mes').value;
         // Bloquear solo si está bloqueado PARA EL MES SELECCIONADO (meses anteriores al fromMonth siguen libres)
         const bl = isThemeBlockedForMonth(t, mesSel);
@@ -85,6 +155,16 @@ function renderRegTemas(sp) {
                 : `#${t}${themesMap[t] ? ' — ' + themesMap[t].substring(0,40) + (themesMap[t].length > 40 ? '…' : '') : ''}`);
         return `<button class="reg-tema-btn ${bl ? 'blocked' : ''}" data-tema="${escHtml(t)}" onclick="${bl ? '' : `selectRegTema('${escJs(t)}')`}" title="${escHtml(tooltipBlocked)}">#${t}${bl ? ' 🔴' : (isBlockedAnywhere ? ' ⚠️' : '')}</button>`;
     }).join('');
+    // Restaurar la selección si el bosquejo elegido sigue visible
+    if (regState.tema) {
+        grid.querySelectorAll('.reg-tema-btn').forEach(b => {
+            if (b.dataset.tema === regState.tema) b.classList.add('selected');
+        });
+    }
+}
+
+function filtrarRegTemas() {
+    if (_regSpActual) renderRegTemas(_regSpActual);
 }
 
 // PASO 3: selección de bosquejo
@@ -94,22 +174,43 @@ function selectRegTema(t) {
     // Habilitar paso 4
     const selCong = document.getElementById('reg-cong');
     selCong.disabled = false;
+    const cs = document.getElementById('reg-cong-search');
+    if (cs) cs.disabled = false;
     if (selCong.options.length <= 1) {
         poblarCongsDestino();
     }
     // Auto-seleccionar la congregación matriz como destino
     if (matrizCong) {
+        if (![...selCong.options].some(o => o.value === matrizCong)) {
+            // La matriz quedó fuera del filtro: limpiar la búsqueda para mostrarla
+            if (cs) cs.value = '';
+            filtrarRegCongs();
+        }
         selCong.value = matrizCong;
     }
     actualizarSteps();
     checkRegistroReady();
 }
 
+let _regCongPool = [];
+
 function poblarCongsDestino() {
+    _regCongPool = congsParaSelector().sort();
+    filtrarRegCongs();
+}
+
+// Buscador del paso 4: filtra las congregaciones destino por nombre
+function onRegCongSearchInput() { filtrarRegCongs(); }
+
+function filtrarRegCongs() {
     const sel = document.getElementById('reg-cong');
-    const todas = congsParaSelector().sort();
-    sel.innerHTML = '<option value="">— Selecciona congregación —</option>' +
-        todas.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+    if (!sel) return;
+    const q = normalizeStr((document.getElementById('reg-cong-search')?.value || '').trim());
+    const pool = q ? _regCongPool.filter(c => normalizeStr(c).includes(q)) : _regCongPool;
+    const prev = sel.value;
+    sel.innerHTML = `<option value="">${pool.length ? '— Selecciona congregación —' : '— Sin coincidencias —'}</option>` +
+        pool.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+    if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
 }
 
 // PASO 4+5: verificar que todo esté listo
@@ -183,6 +284,10 @@ function resetDesdeDiscursante() {
     const grid = document.getElementById('reg-temas-grid');
     grid.classList.add('disabled');
     grid.innerHTML = '<span class="reg-temas-empty">Selecciona un discursante para ver sus bosquejos.</span>';
+    const ts = document.getElementById('reg-tema-search');
+    if (ts) { ts.value = ''; ts.disabled = true; }
+    const cs = document.getElementById('reg-cong-search');
+    if (cs) cs.disabled = true;
     const selCong = document.getElementById('reg-cong');
     selCong.disabled = true;
     selCong.innerHTML = '<option value="">— Selecciona un bosquejo primero —</option>';
@@ -826,12 +931,21 @@ function renderMonthView() {
     }
 
     if (searchVal) {
-        pool = pool.filter(s => normalizeStr(s.nombre).includes(searchVal));
+        const esNum = /^\d+$/.test(searchVal);
+        pool = pool.filter(s =>
+            normalizeStr(s.nombre).includes(searchVal) ||
+            normalizeStr(s.congregacion).includes(searchVal) ||
+            normalizeStr(s.rol).includes(searchVal) ||
+            normalizeStr(s.telefono).includes(searchVal) ||
+            (s.temas || []).some(t => esNum ? String(t) === searchVal : normalizeStr(themesMap[t] || '').includes(searchVal))
+        );
     }
-    const temaVal = (document.getElementById('month-tema-search')?.value || '').trim();
+    const temaVal = normalizeStr((document.getElementById('month-tema-search')?.value || '').trim());
     if (temaVal) {
-        const temaNum = parseInt(temaVal, 10).toString();
-        pool = pool.filter(s => (s.temas || []).includes(temaNum));
+        const esNumTema = /^\d+$/.test(temaVal);
+        pool = pool.filter(s => (s.temas || []).some(t =>
+            esNumTema ? String(t) === temaVal : normalizeStr(themesMap[t] || '').includes(temaVal)
+        ));
     }
     const rolSel = (document.getElementById('month-rol-filter')?.value || '').trim();
     if (rolSel) pool = pool.filter(s => (s.rol || '').trim() === rolSel);
@@ -884,7 +998,16 @@ function renderDispCongView() {
     const selectedCong = congFilter ? congFilter.value : 'TODOS';
     let pool = unique;
     if (selectedCong !== 'TODOS') pool = pool.filter(s => s.congregacion === selectedCong);
-    if (searchVal) pool = pool.filter(s => normalizeStr(s.nombre).includes(searchVal) || normalizeStr(s.congregacion).includes(searchVal));
+    if (searchVal) {
+        const esNum = /^\d+$/.test(searchVal);
+        pool = pool.filter(s =>
+            normalizeStr(s.nombre).includes(searchVal) ||
+            normalizeStr(s.congregacion).includes(searchVal) ||
+            normalizeStr(s.rol).includes(searchVal) ||
+            normalizeStr(s.telefono).includes(searchVal) ||
+            (s.temas || []).some(t => esNum ? String(t) === searchVal : normalizeStr(themesMap[t] || '').includes(searchVal))
+        );
+    }
     pool.sort((a, b) => { const cg = a.congregacion.localeCompare(b.congregacion); return cg !== 0 ? cg : a.nombre.localeCompare(b.nombre); });
 
     if (!pool.length) {
@@ -1013,6 +1136,11 @@ Object.assign(window, {
   toggleRegistroPanel,
   onRegMesChange,
   poblarDiscursantesDelMes,
+  onRegDiscSearchInput,
+  aplicarFiltroDisc,
+  filtrarRegTemas,
+  onRegCongSearchInput,
+  filtrarRegCongs,
   onRegDiscursanteChange,
   renderRegTemas,
   selectRegTema,
