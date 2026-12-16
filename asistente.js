@@ -241,7 +241,7 @@
       '<li>Fecha concreta: <i>«¿Juan Pérez de Aguayo puede el 14 de marzo?»</i> (revisa hoja, salidas, calendario y notas), <i>«quién puede el sábado 14 de marzo»</i></li>' +
       '<li>Notas: <i>«notas de Juan Pérez de Aguayo»</i>, <i>«discursantes con notas»</i>, <i>«notas de Aguayo»</i></li>' +
       '<li>Congregaciones: <i>«encargado de Aguayo»</i>, <i>«horario de Aguayo»</i></li>' +
-      '<li>Bosquejos y cánticos: <i>«tema 45»</i>, <i>«cánticos de Juan Pérez de Aguayo»</i></li>' +
+      '<li>Bosquejos y cánticos: <i>«tema 45»</i>, <i>«cánticos de Juan Pérez de Aguayo»</i>, <i>«quiénes tienen la canción 88»</i>, <i>«cántico 88 en Aguayo»</i>, <i>«cánticos más usados»</i></li>' +
       '<li>PDF: <i>«pdf de discursos»</i> (próximos), <i>«pdf de discursos de marzo»</i>, <i>«pdf de todos los discursos»</i>: solicitados por la matriz y los de la matriz solicitados por otras congregaciones</li>' +
       '<li>Resumen: <i>«cuántos discursantes hay»</i></li></ul>';
   }
@@ -535,6 +535,56 @@
     return out;
   }
 
+  /* ---------- búsqueda por cántico ---------- */
+  function songQuery(q0) {
+    var m = q0.match(/\b(?:cantico|canticos|cancion|canciones|can)\b(.*)$/);
+    if (!m) return null;
+    var r = m[1].match(/^\s*(?:(?:de|del|la|el|los|las|numero|num|no|n)\s+)*(\d{1,3})((?:\s*(?:,|y|o|e)\s*\d{1,3})*)/);
+    if (!r) return null;
+    var nums = [r[1]].concat((r[2] || '').match(/\d{1,3}/g) || []).map(function (x) { return String(parseInt(x, 10)); });
+    return nums.filter(function (x, i) { return nums.indexOf(x) === i; });
+  }
+  function shortTitle(n) { var t = themeTitle(n); return t ? (t.length > 60 ? t.slice(0, 57) + '...' : t) : ''; }
+  function haveSongs() { return speakers().some(function (x) { return x.canticos && Object.keys(x.canticos).length; }); }
+  var NOSONGS = 'Aún no hay cánticos cargados. Sincroniza Google Sheets (o vuelve a cargar el Excel) para leer las columnas «Can.».';
+  function ansCantico(nums, tm, cong, role) {
+    if (!haveSongs()) return NOSONGS;
+    var set = {}; nums.forEach(function (n) { set[n] = 1; });
+    var rows = [], total = 0;
+    speakers().forEach(function (x) {
+      if (cong && clean(x.congregacion) !== clean(cong)) return;
+      if (role && clean(x.rol).indexOf(role) < 0) return;
+      var hits = Object.keys(x.canticos || {}).filter(function (t) { return set[String(parseInt(x.canticos[t], 10))] && (!tm || String(t) === String(tm)); }).sort(function (a, b) { return a - b; });
+      if (hits.length) { rows.push({ s: x, hits: hits }); total += hits.length; }
+    });
+    var head = (nums.length > 1 ? 'Cánticos <b>' + esc(nums.join(', ')) + '</b>' : 'Cántico <b>' + esc(nums[0]) + '</b>') + (tm ? ' · bosquejo ' + esc(tm) : '') + (cong ? ' · ' + esc(cong) : '') + (role ? ' · ' + (role === 'anciano' ? 'ancianos' : 'siervos ministeriales') : '');
+    if (!rows.length) return head + ': nadie lo tiene registrado.';
+    var by = {};
+    rows.forEach(function (r) { (by[r.s.congregacion] = by[r.s.congregacion] || []).push(r); });
+    var items = [];
+    Object.keys(by).sort(function (a, b) { return a.localeCompare(b, 'es'); }).forEach(function (c) {
+      items.push('<li class="dsa-grp">' + esc(c) + ' (' + by[c].length + ')</li>');
+      by[c].sort(function (a, b) { return a.s.nombre.localeCompare(b.s.nombre, 'es'); }).forEach(function (r) {
+        items.push('<li><b>' + esc(r.s.nombre) + '</b>' + (r.s.rol && !role ? ' <span class="dsa-dim">· ' + esc(r.s.rol) + '</span>' : '') + '<br>' + r.hits.map(function (t) {
+          return '#' + esc(t) + (shortTitle(t) ? ' ' + esc(shortTitle(t)) : '') + (nums.length > 1 ? ' <span class="dsa-dim">(♪' + esc(r.s.canticos[t]) + ')</span>' : '');
+        }).join('<br>') + '</li>');
+      });
+    });
+    return head + ': <b>' + rows.length + '</b> discursante(s) · <b>' + total + '</b> bosquejo(s)<ul>' + limitList(items, 60) + '</ul>';
+  }
+  function ansCanticosTop(cong) {
+    if (!haveSongs()) return NOSONGS;
+    var cnt = {};
+    speakers().forEach(function (x) {
+      if (cong && clean(x.congregacion) !== clean(cong)) return;
+      Object.keys(x.canticos || {}).forEach(function (t) {
+        var c = String(parseInt(x.canticos[t], 10)); (cnt[c] = cnt[c] || { b: 0, sp: {} }); cnt[c].b++; cnt[c].sp[clean(x.nombre) + '|' + clean(x.congregacion)] = 1;
+      });
+    });
+    var arr = Object.keys(cnt).map(function (c) { return { c: c, b: cnt[c].b, d: Object.keys(cnt[c].sp).length }; }).sort(function (a, b) { return b.b - a.b || b.d - a.d || a.c - b.c; }).slice(0, 10);
+    return 'Cánticos más usados' + (cong ? ' · ' + esc(cong) : '') + ':<ul>' + arr.map(function (x) { return '<li>♪ <b>' + esc(x.c) + '</b> — ' + x.b + ' bosquejo(s), ' + x.d + ' discursante(s)</li>'; }).join('') + '</ul>';
+  }
+
   function ficha(s, q, ctx) {
     ctx = ctx || {};
     var wc = /telefon|numero|celular|whatsapp|llamar|contacto|correo|email/.test(q);
@@ -763,6 +813,9 @@
     var wantList = /disponib|libre/.test(q0), wantAsig = /asign|discurs|hablar|habla|presenta|visita|proxim|agenda|salida|calendario|cuando|quien va|quien viene/.test(q0);
     var wantContact = /telefon|numero|celular|whatsapp|llamar|contacto|encargado|coordinador|horario|\bhora\b/.test(q0);
 
+    var songs = songQuery(q0);
+    if (songs) { var tmq = q0.match(/\b(?:tema|bosquejo)\s*(?:n\s*)?(\d{1,3})\b/); return ansCantico(songs, tmq ? String(parseInt(tmq[1], 10)) : '', cong, role); }
+    if (/cantic|cancion/.test(q0) && /mas usad|mas comun|frecuen|repet|popular/.test(q0)) return ansCanticosTop(cong);
     if (tema && !/\bmes\b/.test(q0)) return ansTema(parseInt(tema[1], 10));
     if (/\bcuant[oa]s\b|\btotal\b|\bresumen\b|estadistic/.test(q0) && !cong) return ansStats();
 
