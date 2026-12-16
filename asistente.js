@@ -47,6 +47,7 @@
       if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) { var r2 = infer(mm - 1, dd, yy); if (r2) return r2; }
     }
     if (/\bhoy\b/.test(p)) return today;
+    if (/\bpasado manana\b/.test(p)) { var t3 = new Date(today); t3.setDate(t3.getDate() + 2); return t3; }
     if (/\bmanana\b/.test(p)) { var t = new Date(today); t.setDate(t.getDate() + 1); return t; }
     for (var k = 0; k < 7; k++) {
       if (new RegExp('\\b' + DIAS[k] + '\\b').test(p)) {
@@ -1061,7 +1062,110 @@
     return noteOut + out;
   }
 
-  W.__dsAsistente = { responder: responder, elegir: elegir, saludo: saludo };
+  /* ---------- IA local opcional (WebLLM): corre en el dispositivo, apagada por defecto ---------- */
+  var SELF_SRC = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) || '';
+  var WEBLLM_FILE = 'vendor/web-llm-0.2.88.js';
+  var ai = { on: false, engine: null, loading: null, err: '', modelId: '', webllm: null };
+  try { ai.on = !!(W.localStorage && W.localStorage.getItem('dsa_ai') === '1'); } catch (e) {}
+  function aiSave() { try { W.localStorage.setItem('dsa_ai', ai.on ? '1' : '0'); } catch (e) {} }
+  function aiMobile() {
+    var n = typeof navigator !== 'undefined' ? navigator : {};
+    return /iPhone|iPad|iPod|Android|Mobile/i.test(n.userAgent || '') || (/Macintosh/.test(n.userAgent || '') && n.maxTouchPoints > 1) || (n.deviceMemory && n.deviceMemory <= 4);
+  }
+  function aiModelId() { return aiMobile() ? 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC' : 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC'; }
+  function aiMemMB() { return aiMobile() ? 945 : 1630; }
+  function aiSupported() { return !!(W.__dsWebLLM || (typeof navigator !== 'undefined' && navigator.gpu)); }
+  function isFallback(html) { return String(html).indexOf('No encontré eso en los datos') >= 0; }
+  async function aiModule() {
+    if (ai.webllm) return ai.webllm;
+    ai.webllm = W.__dsWebLLM || await import(new URL(WEBLLM_FILE, SELF_SRC || document.baseURI).href);
+    return ai.webllm;
+  }
+  async function aiLoad(onProgress) {
+    if (ai.engine) return ai.engine;
+    if (!ai.loading) {
+      ai.loading = (async function () {
+        var mod = await aiModule();
+        ai.modelId = aiModelId();
+        ai.engine = await mod.CreateMLCEngine(ai.modelId, { initProgressCallback: function (r) { if (onProgress) onProgress(r); } });
+        return ai.engine;
+      })();
+    }
+    try { return await ai.loading; } catch (e) { ai.err = String((e && e.message) || e); throw e; } finally { ai.loading = null; }
+  }
+  var DIAS_ES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  function fechaTxt(d) { return d.getDate() + ' de ' + MESES[d.getMonth()].toLowerCase(); }
+  function aiMessages(q) {
+    var t = startOfDay(new Date()), sab = [], dom = [], i;
+    for (i = 0; i < 28 && (sab.length < 4 || dom.length < 4); i++) { var d = addDays(t, i); if (d.getDay() === 6 && sab.length < 4) sab.push(fechaTxt(d)); if (d.getDay() === 0 && dom.length < 4) dom.push(fechaTxt(d)); }
+    var hoy = DIAS_ES[t.getDay()] + ' ' + fechaTxt(t) + ' de ' + t.getFullYear(), man = fechaTxt(addDays(t, 1)), pas = fechaTxt(addDays(t, 2));
+    var matriz = matrizActual() || '(sin definir)';
+    var sys = 'Eres un traductor de consultas de la app DiscursApp. Reescribe la pregunta del usuario en UNA sola línea usando uno de los formatos de abajo. Responde SOLO con la consulta reescrita, sin comillas ni explicaciones. Copia los nombres y congregaciones tal como los escribió el usuario; no inventes ninguno. Si no encaja en ningún formato, responde exactamente: NO\n' +
+      'Hoy es ' + hoy + '. Mañana = ' + man + '. Pasado mañana = ' + pas + '. Próximos sábados: ' + sab.join(', ') + '. Próximos domingos: ' + dom.join(', ') + '. Congregación matriz: ' + matriz + '.\n' +
+      'Formatos:\n' +
+      '- disponibles en <mes> [de <congregación>] [ancianos|siervos] [con el bosquejo N] [con el cántico N]\n' +
+      '- quién puede el <día> de <mes> [de <congregación>]\n' +
+      '- quién viene a <congregación> el <día> de <mes>\n' +
+      '- salidas de <congregación> en <mes>\n' +
+      '- <Nombre Apellido> disponible el <día> de <mes>\n' +
+      '- ficha de <Nombre> | teléfono de <Nombre> | notas de <Nombre> | cánticos de <Nombre>\n' +
+      '- tema <N> | cántico <N> | cánticos más usados\n' +
+      '- recomiéndame un orador para el <día> de <mes> [en <congregación>]\n' +
+      '- revisa los conflictos de <mes> | resumen de esta semana\n' +
+      '- próximos discursos [de <congregación>] | encargado de <congregación>\n' +
+      '- pdf de discursos [de <mes>]\n' +
+      'Ejemplos:\n' +
+      'Usuario: ¿quién me puede dar un discurso pasado mañana? -> quién puede el ' + pas + '\n' +
+      'Usuario: pásame el cel de gabrel matos -> teléfono de gabrel matos\n' +
+      'Usuario: quiénes cantan el 88 -> cántico 88\n' +
+      'Usuario: ¿qué hermano llega a Aguayo el próximo sábado? -> quién viene a Aguayo el ' + sab[0] + '\n' +
+      'Usuario: dame un orador para el sábado que viene -> recomiéndame un orador para el ' + sab[0] + '\n' +
+      'Usuario: cuál es la capital de Francia -> NO';
+    return [{ role: 'system', content: sys }, { role: 'user', content: String(q) }];
+  }
+  function aiClean(out) {
+    var l = String(out == null ? '' : out).split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean)[0] || '';
+    l = l.replace(/^(consulta|respuesta)\s*:\s*/i, '').replace(/^[-*>→\s"'`«“]+/, '').replace(/["'`»”.\s]+$/, '').trim();
+    return l.length <= 160 ? l : '';
+  }
+  var TPL_WORDS = 'disponibles disponible quien puede viene vendra salidas salida ficha telefono notas cantico canticos tema recomiendame orador para conflictos revisa resumen esta semana proximos proxima discursos encargado pdf mes ancianos siervos con bosquejo cuantos discursantes hay mas usados ministeriales'.split(' ');
+  function aiSafe(q, rew) {
+    var allowed = {}, qtoks = clean(q).split(' ').filter(Boolean);
+    function addAll(str) { clean(str).split(' ').forEach(function (t) { if (t) allowed[t] = 1; }); }
+    qtoks.forEach(function (t) { allowed[t] = 1; });
+    TPL_WORDS.forEach(function (t) { allowed[t] = 1; });
+    Object.keys(STOP).forEach(function (t) { allowed[t] = 1; });
+    DIAS.forEach(function (t) { allowed[t] = 1; });
+    congNames().forEach(addAll); addAll(matrizActual() || '');
+    return clean(rew).split(' ').every(function (t) {
+      if (t.length < 4 || /^\d+$/.test(t) || allowed[t]) return true;
+      return qtoks.some(function (k) { return lev(t, k) <= 2; });
+    });
+  }
+  async function aiRewrite(text) {
+    var eng = await aiLoad();
+    var res = await eng.chat.completions.create({ messages: aiMessages(text), temperature: 0, max_tokens: 60 });
+    var out = aiClean(res && res.choices && res.choices[0] && res.choices[0].message && res.choices[0].message.content);
+    if (!out || /^no\b/i.test(out) || !aiSafe(text, out)) return null;
+    return out;
+  }
+  function snapshot() { return { raw: last.raw, spk: last.spk, cong: last.cong }; }
+  function restore(sn) { last.raw = sn.raw; last.spk = sn.spk; last.cong = sn.cong; }
+  async function aiAnswer(text, fallbackHtml) {
+    var sn = snapshot();
+    try {
+      var rew = await aiRewrite(text);
+      if (!rew) return fallbackHtml;
+      var out = responder(rew);
+      if (isFallback(out)) { restore(sn); return fallbackHtml; }
+      return '<span class="dsa-dim">Entendí con IA: «' + esc(rew) + '»</span><br>' + out;
+    } catch (e) {
+      restore(sn);
+      return fallbackHtml + '<br><span class="dsa-dim">La IA local no está disponible ahora (' + esc(String((e && e.message) || e).slice(0, 80)) + ').</span>';
+    }
+  }
+
+  W.__dsAsistente = { responder: responder, elegir: elegir, saludo: saludo, ai: { state: ai, rewrite: aiRewrite, answer: aiAnswer, messages: aiMessages, safe: aiSafe, clean: aiClean, isFallback: isFallback, snapshot: snapshot, restore: restore } };
   if (typeof document === 'undefined') return;
 
   /* ---------- interfaz ---------- */
@@ -1077,7 +1181,7 @@
     '.dsa-b{align-self:flex-start;background:var(--bg-card-alt,#ffffff8c);border:.5px solid var(--border-hi,#0000001a);border-bottom-left-radius:4px}' +
     '.dsa-m ul{margin:6px 0 0;padding-left:16px}.dsa-m li{margin:2px 0}.dsa-m a{color:var(--accent,#0071e3)}' +
     '.dsa-dim{color:var(--text-2,#6e6e73)}.dsa-grp{list-style:none;margin-left:-16px;margin-top:8px!important;font-weight:700}.dsa-more{list-style:none;color:var(--text-2,#6e6e73)}' +
-    '.dsa-u a{color:#fff}.dsa-hr{border:0;border-top:.5px solid var(--border-hi,#0000001a);margin:10px 0}' +
+    '#dsa-ai.on{color:var(--accent,#0071e3);font-weight:700}.dsa-u a{color:#fff}.dsa-hr{border:0;border-top:.5px solid var(--border-hi,#0000001a);margin:10px 0}' +
     '.dsa-notes{margin-top:8px;padding:8px 10px;border-radius:10px;border-left:3px solid var(--accent,#0071e3);background:var(--bg-card-alt,#ffffff8c)}' +
     '.dsa-pick{border:.5px solid var(--border-hi,#0000001a);background:var(--bg-card-alt,#ffffff8c);color:var(--accent,#0071e3);border-radius:10px;padding:3px 9px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit}' +
     '#dsa-chips{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 8px}' +
@@ -1094,24 +1198,64 @@
     fab.id = 'dsa-fab'; fab.type = 'button'; fab.title = 'Asistente'; fab.setAttribute('aria-label', 'Abrir asistente'); fab.textContent = '💬';
     var p = document.createElement('div');
     p.id = 'dsa-panel'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Asistente');
-    p.innerHTML = '<div class="dsa-head"><span>Asistente</span><button type="button" id="dsa-clear">Limpiar</button><button type="button" id="dsa-close" aria-label="Cerrar">✕</button></div>' +
+    p.innerHTML = '<div class="dsa-head"><span>Asistente</span><button type="button" id="dsa-ai" title="IA local (opcional)">IA</button><button type="button" id="dsa-clear">Limpiar</button><button type="button" id="dsa-close" aria-label="Cerrar">✕</button></div>' +
       '<div id="dsa-msgs"></div><div id="dsa-chips"></div>' +
       '<form id="dsa-form" autocomplete="off"><input id="dsa-in" type="text" placeholder="Pregunta sobre discursantes, fechas, contactos…" enterkeyhint="send"><button id="dsa-send" type="submit">Enviar</button></form>';
     document.body.appendChild(fab); document.body.appendChild(p);
     var msgs = p.querySelector('#dsa-msgs'), input = p.querySelector('#dsa-in'), chips = p.querySelector('#dsa-chips');
     function add(html, cls) {
-      var d = document.createElement('div'); d.className = 'dsa-m ' + cls; d.innerHTML = html; msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight;
+      var d = document.createElement('div'); d.className = 'dsa-m ' + cls; d.innerHTML = html; msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight; return d;
     }
+    var aiBtn = p.querySelector('#dsa-ai');
+    function aiBtnState() { aiBtn.className = ai.on ? 'on' : ''; aiBtn.textContent = ai.on ? 'IA ●' : 'IA'; }
+    function aiPanel() {
+      if (!aiSupported()) { add('Este navegador no tiene <b>WebGPU</b>, necesario para la IA local. El asistente sigue funcionando igual sin ella. Prueba con Safari reciente (iOS 26), o Chrome/Edge actualizados.', 'dsa-b'); return; }
+      if (!ai.on) {
+        add('<b>IA local (opcional)</b><br>Descarga una sola vez un modelo pequeño (<b>' + esc(aiModelId().split('-MLC')[0]) + '</b>, usa unos ' + aiMemMB() + ' MB de memoria) y lo guarda en este dispositivo. La descarga viene de Hugging Face y GitHub; <b>tus preguntas y tus datos no salen del dispositivo</b>. Solo se usa cuando el asistente normal no entiende una pregunta, y solo reescribe la pregunta: las respuestas siguen saliendo de tus datos.<br><button type="button" class="dsa-pick" data-act="ai-on">Activar IA local</button> <button type="button" class="dsa-pick" data-act="ai-no">Ahora no</button>', 'dsa-b'); return;
+      }
+      add('IA local <b>activada</b> (' + esc(aiModelId().split('-MLC')[0]) + ').<br><button type="button" class="dsa-pick" data-act="ai-off">Desactivar</button> <button type="button" class="dsa-pick" data-act="ai-del">Borrar modelo descargado</button>', 'dsa-b');
+    }
+    async function aiActivate() {
+      ai.on = true; aiSave(); aiBtnState();
+      var m = add('Descargando el modelo… <b>0%</b><br><span class="dsa-dim">Puede tardar; no cierres la app. Se hace una sola vez.</span>', 'dsa-b');
+      try {
+        await aiLoad(function (r) { m.innerHTML = 'Descargando el modelo… <b>' + Math.round((r.progress || 0) * 100) + '%</b><br><span class="dsa-dim">' + esc(String(r.text || '').slice(0, 90)) + '</span>'; });
+        m.innerHTML = '✅ IA local lista. Úsala escribiendo con tus propias palabras; si el asistente normal no entiende, intentará reformularlo.';
+      } catch (e) {
+        ai.on = false; aiSave(); aiBtnState();
+        m.innerHTML = 'No pude activar la IA local: ' + esc(String((e && e.message) || e).slice(0, 120)) + '.<br>El asistente sigue funcionando sin ella.';
+      }
+    }
+    async function aiDelete() {
+      try { ai.on = false; aiSave(); aiBtnState(); if (ai.engine && ai.engine.unload) await ai.engine.unload(); ai.engine = null; var mod = await aiModule(); if (mod.deleteModelAllInfoInCache) await mod.deleteModelAllInfoInCache(aiModelId()); add('Modelo borrado de este dispositivo.', 'dsa-b'); }
+      catch (e) { add('No pude borrar el modelo: ' + esc(String((e && e.message) || e).slice(0, 100)), 'dsa-b'); }
+    }
+    aiBtnState();
     function greet() { add(saludo(), 'dsa-b'); msgs.lastChild.setAttribute('data-greet', '1'); }
     function ask(text) {
       text = String(text || '').trim(); if (!text) return;
       add(esc(text), 'dsa-u');
-      var ans; try { ans = responder(text); } catch (e) { console.warn('Asistente:', e); ans = 'Ocurrió un error al procesar la pregunta.'; }
+      var sn = snapshot(), ans;
+      try { ans = responder(text); } catch (e) { console.warn('Asistente:', e); ans = 'Ocurrió un error al procesar la pregunta.'; }
+      if (ai.on && isFallback(ans)) {
+        restore(sn);
+        var pm = add('<span class="dsa-dim">Pensando con la IA local…</span>', 'dsa-b');
+        aiAnswer(text, ans).then(function (html) { pm.innerHTML = html; msgs.scrollTop = msgs.scrollHeight; });
+        return;
+      }
       add(ans, 'dsa-b');
     }
     msgs.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('.dsa-pick') : null;
       if (!b) return;
+      var act = b.getAttribute('data-act');
+      if (act) {
+        if (act === 'ai-on') aiActivate();
+        else if (act === 'ai-off') { ai.on = false; aiSave(); aiBtnState(); if (ai.engine && ai.engine.unload) ai.engine.unload(); ai.engine = null; add('IA local desactivada. El modelo sigue guardado en el dispositivo por si la vuelves a activar.', 'dsa-b'); }
+        else if (act === 'ai-del') aiDelete();
+        else add('De acuerdo, el asistente sigue como hasta ahora.', 'dsa-b');
+        return;
+      }
       var r = elegir(+b.getAttribute('data-set'), +b.getAttribute('data-i'));
       if (!r) return;
       add(esc(r.label), 'dsa-u'); add(r.html, 'dsa-b');
@@ -1127,6 +1271,7 @@
     }
     fab.addEventListener('click', function () { toggle(); });
     p.querySelector('#dsa-close').addEventListener('click', function () { toggle(false); });
+    aiBtn.addEventListener('click', aiPanel);
     p.querySelector('#dsa-clear').addEventListener('click', function () { msgs.innerHTML = ''; greet(); });
     p.querySelector('#dsa-form').addEventListener('submit', function (e) { e.preventDefault(); var v = input.value; input.value = ''; ask(v); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggle(false); });
