@@ -256,7 +256,8 @@
   }
 
   function helpText() {
-    return '<b>Puedo responder con los datos cargados en la app:</b><ul>' +
+    var iaNote = (typeof ai !== 'undefined' && ai && ai.on) ? '<li><b>IA:</b> escribe con tus propias palabras; la IA local entiende cada pregunta y la traduce a estos mismos datos (nada sale del dispositivo)</li>' : '';
+    return '<b>Puedo responder con los datos cargados en la app:</b><ul>' + iaNote +
       '<li>Disponibles: <i>«discursantes disponibles en marzo»</i>, <i>«ancianos disponibles este mes de Aguayo»</i></li>' +
       '<li>Recomendar: <i>«recomiéndame un orador para el 20 de diciembre»</i> (ordena por tiempo sin discursar y sugiere bosquejos)</li>' +
       '<li>Revisar: <i>«revisa los conflictos de enero»</i>, <i>«resumen de esta semana»</i></li>' +
@@ -269,13 +270,11 @@
       '<li>Notas: <i>«notas de Juan Pérez de Aguayo»</i>, <i>«discursantes con notas»</i>, <i>«notas de Aguayo»</i></li>' +
       '<li>Congregaciones: <i>«encargado de Aguayo»</i>, <i>«horario de Aguayo»</i></li>' +
       '<li>Bosquejos y cánticos: <i>«tema 45»</i>, <i>«cánticos de Juan Pérez de Aguayo»</i>, <i>«quiénes tienen la canción 88»</i>, <i>«cántico 88 en Aguayo»</i>, <i>«cánticos más usados»</i></li>' +
-      '<li>Conteos: <i>«cuántos ministeriales hay»</i>, <i>«cuántos ancianos en Aguayo»</i>, <i>«cuántas congregaciones»</i>, <i>«cuántos discursantes con notas»</i></li>' +
+      '<li>Conteos: <i>«cuántos ministeriales hay»</i>, <i>«cuántos ancianos en Aguayo»</i>, <i>«cuántas congregaciones»</i>, <i>«lista de congregaciones»</i>, <i>«cuántos discursantes hay»</i></li>' +
       '<li>Estado: <i>«temas bloqueados»</i>, <i>«calificaciones»</i>, <i>«cuántas ausencias hay»</i>, <i>«próximos eventos»</i>, <i>«eventos de marzo»</i></li>' +
       '<li>PDF: <i>«pdf de discursos»</i> (próximos), <i>«pdf de discursos de marzo»</i>, <i>«pdf de todos los discursos»</i>: solicitados por la matriz y los de la matriz solicitados por otras congregaciones</li>' +
       '<li>No disponibles: <i>«quiénes no pueden en febrero»</i>, <i>«no disponibles en marzo de Aguayo»</i></li>' +
       '<li>Historial: <i>«quién lleva más tiempo sin discursar»</i>, <i>«quién ha discursado más veces»</i>, <i>«discursos pasados de Aguayo»</i></li>' +
-      '<li>Conteos: <i>«cuántos ancianos hay en Castillo»</i>, <i>«lista de congregaciones»</i>, <i>«cuántos discursantes hay»</i></li>' +
-      '<li>Estado: <i>«temas bloqueados»</i>, <i>«calificaciones»</i>, <i>«cuántas ausencias hay»</i>, <i>«próximos eventos»</i>, <i>«eventos de marzo»</i></li>' +
       '<li>Resumen: <i>«resumen»</i></li></ul>';
   }
 
@@ -1314,7 +1313,7 @@
     return noteOut + out;
   }
 
-  /* ---------- IA local opcional (WebLLM): corre en el dispositivo, apagada por defecto ---------- */
+  /* ---------- IA local (WebLLM): corre en el dispositivo; cuando está activa, es la que atiende cada pregunta ---------- */
   var SELF_SRC = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) || '';
   var WEBLLM_FILE = 'vendor/web-llm-0.2.88.js';
   var ai = { on: false, pref: 'ask', engine: null, loading: null, err: '', modelId: '', webllm: null };
@@ -1484,8 +1483,8 @@
       return qtoks.some(function (k) { return lev(t, k) <= 2; });
     });
   }
-  async function aiRewrite(text) {
-    var eng = await aiLoad(), req = { messages: aiMessages(text), temperature: 0, max_tokens: 140 }, res;
+  async function aiRewrite(text, onProgress) {
+    var eng = await aiLoad(onProgress), req = { messages: aiMessages(text), temperature: 0, max_tokens: 140 }, res;
     try { req.response_format = { type: 'json_object', schema: JSON.stringify(aiSchema()) }; res = await eng.chat.completions.create(req); }
     catch (e1) { delete req.response_format; res = await eng.chat.completions.create(req); }
     aiTouch();
@@ -1494,10 +1493,10 @@
   }
   function snapshot() { return { raw: last.raw, spk: last.spk, cong: last.cong }; }
   function restore(sn) { last.raw = sn.raw; last.spk = sn.spk; last.cong = sn.cong; }
-  async function aiAnswer(text, fallbackHtml) {
+  async function aiAnswer(text, fallbackHtml, onProgress) {
     var sn = snapshot();
     try {
-      var rew = await aiRewrite(text);
+      var rew = await aiRewrite(text, onProgress);
       if (!rew) return fallbackHtml;
       var out = responder(rew);
       if (isFallback(out) || weakHit) { restore(sn); return fallbackHtml; }
@@ -1565,7 +1564,7 @@
       aiLoad().then(function () { aiBtnState(); }, function () { aiBtnState('error'); });
     }
     function aiConsent() {
-      add('<b>Asistente con IA local</b><br>Para entender preguntas con tus propias palabras, el asistente usa un modelo pequeño (<b>' + esc(aiModelId().split('-MLC')[0]) + '</b>, usa unos ' + aiMemMB() + ' MB de memoria) que se descarga <b>una sola vez</b> y queda guardado en este dispositivo; la memoria se libera sola tras unos minutos sin usarlo. La descarga viene de Hugging Face y GitHub; <b>tus preguntas y tus datos no salen del dispositivo</b>. Las respuestas siguen saliendo de tus datos: la IA solo reformula la pregunta cuando el asistente normal no la entiende.<br><span class="dsa-dim">Recomiendo hacerlo con Wi‑Fi.</span><br><button type="button" class="dsa-pick" data-act="ai-on">Activar IA local</button> <button type="button" class="dsa-pick" data-act="ai-no">Ahora no</button>', 'dsa-b');
+      add('<b>Asistente con IA local</b><br>Para entender preguntas con tus propias palabras, el asistente usa un modelo pequeño (<b>' + esc(aiModelId().split('-MLC')[0]) + '</b>, usa unos ' + aiMemMB() + ' MB de memoria) que se descarga <b>una sola vez</b> y queda guardado en este dispositivo; la memoria se libera sola tras unos minutos sin usarlo. La descarga viene de Hugging Face y GitHub; <b>tus preguntas y tus datos no salen del dispositivo</b>. Las respuestas siguen saliendo de tus datos: con la IA activa, cada pregunta la entiende la IA y se traduce a una consulta sobre estos mismos datos.<br><span class="dsa-dim">Recomiendo hacerlo con Wi‑Fi.</span><br><button type="button" class="dsa-pick" data-act="ai-on">Activar IA local</button> <button type="button" class="dsa-pick" data-act="ai-no">Ahora no</button>', 'dsa-b');
     }
     function aiPanel() {
       if (!aiSupported()) { add('Este navegador no tiene <b>WebGPU</b>, necesario para la IA local. El asistente sigue funcionando igual sin ella. Prueba con Safari reciente (iOS 26), o Chrome/Edge actualizados.', 'dsa-b'); return; }
@@ -1578,7 +1577,7 @@
       try {
         await aiLoad(function (r) { m.innerHTML = 'Descargando el modelo… <b>' + Math.round((r.progress || 0) * 100) + '%</b><br><span class="dsa-dim">' + esc(String(r.text || '').slice(0, 90)) + '</span>'; });
         aiBtnState();
-        m.innerHTML = '✅ IA local lista. Escribe con tus propias palabras; si el asistente normal no entiende, intentará reformularlo.';
+        m.innerHTML = '✅ IA local lista. A partir de ahora la IA es quien entiende tus preguntas con tus propias palabras.';
       } catch (e) {
         ai.on = false; aiSave(); aiBtnState();
         m.innerHTML = 'No pude activar la IA local: ' + esc(String((e && e.message) || e).slice(0, 120)) + '.<br>El asistente sigue funcionando sin ella.';
@@ -1593,12 +1592,15 @@
     function ask(text) {
       text = String(text || '').trim(); if (!text) return;
       add(esc(text), 'dsa-u');
-      var sn = snapshot(), ans;
+      var sn = snapshot(), ans, wasPending = pending !== null;
       try { ans = responder(text); } catch (e) { console.warn('Asistente:', e); ans = 'Ocurrió un error al procesar la pregunta.'; }
-      if (ai.on && (isFallback(ans) || weakHit)) {
+      // La IA es quien atiende: cada pregunta pasa por ella. Solo se salta cuando no hay nada que
+      // interpretar: saludos/OK, una elección de nombre (pending) o exportar un PDF (ya se generó).
+      var accion = /\bpdf\b|exportar|descargar|imprimir/.test(clean(text));
+      if (ai.on && aiSupported() && !wasPending && pending === null && !CHARLA.test(clean(text)) && !accion) {
         restore(sn);
         var pm = add('<span class="dsa-dim">Pensando con la IA local…</span>', 'dsa-b');
-        aiAnswer(text, ans).then(function (html) { pm.innerHTML = html; msgs.scrollTop = msgs.scrollHeight; });
+        aiAnswer(text, ans, function (r) { pm.innerHTML = 'Descargando la IA local… <b>' + Math.round((r.progress || 0) * 100) + '</b><br><span class="dsa-dim">Primera vez en este dispositivo; no cierres la app.</span>'; }).then(function (html) { pm.innerHTML = html; msgs.scrollTop = msgs.scrollHeight; });
         return;
       }
       add(ans, 'dsa-b');
