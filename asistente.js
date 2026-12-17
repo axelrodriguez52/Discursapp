@@ -866,7 +866,7 @@
     else if (mes.explicit) {
       var years = {}; all.forEach(function (a) { if (a._date.getMonth() === mes.idx) years[a._date.getFullYear()] = 1; });
       var ys = Object.keys(years).map(Number).sort(), yr = ym ? +ym[1] : null;
-      if (!yr) { yr = ys.filter(function (y) { return new Date(y, mes.idx + 1, 0) >= today; })[0] || ys[ys.length - 1] || today.getFullYear(); }
+      if (!yr) { yr = ys.filter(function (y) { return new Date(y, mes.idx + 1, 0) >= today; })[0] || ys[ys.length - 1] || (mes.idx >= today.getMonth() ? today.getFullYear() : today.getFullYear() + 1); }
       label = MESES[mes.idx] + ' ' + yr; keep = function (a) { return a._date.getMonth() === mes.idx && a._date.getFullYear() === yr; };
     } else if (ym) { label = 'Año ' + ym[1]; keep = function (a) { return a._date.getFullYear() === +ym[1]; }; }
     else { label = 'Próximos discursos (desde hoy)'; keep = function (a) { return a._date >= today; }; }
@@ -903,7 +903,7 @@
   }
 
   /* ---------- memoria de conversación (solo en memoria; no se guarda) ---------- */
-  var last = { raw: '', spk: null, cong: '' }, noteOut = '';
+  var last = { raw: '', spk: null, cong: '' }, noteOut = '', weakHit = false;
   function lev(a, b) {
     if (a === b) return 0;
     var m = a.length, n = b.length, d = [], i, j;
@@ -1161,15 +1161,16 @@
     if (date && wantAsig) return ansAsigFecha(date, cong);
     if (wantNotes) return ansNotas(cong);
     if (wantList || (availQ && mes.explicit)) return ansDisponibles(q0, mes, cong, role);
-    if (wantAsig) return ansAsignaciones(q0, mes, cong, null);
-    if (cong) return ansCong(cong, q0);
+    var nTok = q0.split(' ').filter(Boolean).length;
+    if (wantAsig) { if (nTok >= 5 && !date && !range && !mes.explicit) weakHit = true; return ansAsignaciones(q0, mes, cong, null); }
+    if (cong) { if (nTok >= 5 && !wantContact) weakHit = true; return ansCong(cong, q0); }
     if (/cuant|total|resumen|estadistic/.test(q0)) return ansStats();
     return fallbackHtml(date, mes, cong);
   }
 
   var CHARLA = /^(muchas |mil )?(gracias|ok|okay|vale|listo|perfecto|genial|excelente|buenisimo|dale|entendido|de acuerdo|chao|adios|hasta luego|nos vemos|que bien|muy bien|bien|bueno|super|claro)( (gracias|amigo|claude))?$/;
   function responder(raw) {
-    noteOut = '';
+    noteOut = ''; weakHit = false;
     raw = expandAbbr(raw);
     if (CHARLA.test(clean(raw))) return '¡Con gusto! 😊 Aquí estoy si necesitas algo más.';
     var r0 = raw;
@@ -1190,9 +1191,14 @@
     var n = typeof navigator !== 'undefined' ? navigator : {};
     return /iPhone|iPad|iPod|Android|Mobile/i.test(n.userAgent || '') || (/Macintosh/.test(n.userAgent || '') && n.maxTouchPoints > 1) || (n.deviceMemory && n.deviceMemory <= 4);
   }
-  function aiModelId() { return aiMobile() ? 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC' : 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC'; }
-  function aiMemMB() { return aiMobile() ? 945 : 1630; }
+  function aiModelId() { return 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC'; }
+  function aiMemMB() { return 945; }
   function aiSupported() { return !!(W.__dsWebLLM || (typeof navigator !== 'undefined' && navigator.gpu)); }
+  var idleT = null; ai.idleMs = 240000; ai.onIdle = null;
+  function aiTouch() {
+    clearTimeout(idleT);
+    idleT = setTimeout(function () { if (ai.engine) { try { ai.engine.unload(); } catch (e) {} ai.engine = null; if (ai.onIdle) ai.onIdle(); } }, ai.idleMs);
+  }
   function isFallback(html) { return String(html).indexOf('No encontré eso en los datos') >= 0; }
   async function aiModule() {
     if (ai.webllm) return ai.webllm;
@@ -1206,6 +1212,7 @@
         var mod = await aiModule();
         ai.modelId = aiModelId();
         ai.engine = await mod.CreateMLCEngine(ai.modelId, { initProgressCallback: function (r) { if (onProgress) onProgress(r); } });
+        aiTouch();
         return ai.engine;
       })();
     }
@@ -1213,50 +1220,123 @@
   }
   var DIAS_ES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
   function fechaTxt(d) { return d.getDate() + ' de ' + MESES[d.getMonth()].toLowerCase(); }
+  var AI_INTENTS = ['disponibles', 'no_disponibles', 'quien_puede', 'visitas', 'salidas', 'persona_fecha', 'persona_agenda', 'ficha', 'telefono', 'notas', 'canticos_persona', 'tema', 'cantico', 'canticos_top', 'recomendar', 'revisar', 'pdf', 'proximos', 'encargado', 'sin_discursar', 'mas_veces', 'conteo', 'congregaciones', 'ninguno'];
+  var AI_CUANDO = ['', 'hoy', 'manana', 'pasado_manana', 'proximo_sabado', 'proximo_domingo', 'esta_semana', 'proxima_semana', 'fin_de_semana'];
+  function aiSchema() {
+    var meses = [''].concat(MESES.map(function (m) { return m.toLowerCase(); }));
+    return { type: 'object', additionalProperties: false,
+      properties: { intent: { type: 'string', enum: AI_INTENTS }, nombre: { type: 'string' }, congregacion: { type: 'string' }, mes: { type: 'string', enum: meses }, dia: { type: 'integer' }, cuando: { type: 'string', enum: AI_CUANDO }, rol: { type: 'string', enum: ['', 'anciano', 'siervo'] }, tema: { type: 'integer' }, cantico: { type: 'integer' } },
+      required: ['intent', 'nombre', 'congregacion', 'mes', 'dia', 'cuando', 'rol', 'tema', 'cantico'] };
+  }
+  function fullSlots(o) { var b = { intent: 'ninguno', nombre: '', congregacion: '', mes: '', dia: 0, cuando: '', rol: '', tema: 0, cantico: 0 }; for (var k in o) b[k] = o[k]; return b; }
+  var AI_BANK = [
+    ['¿quién puede discursar pasado mañana?', { intent: 'quien_puede', cuando: 'pasado_manana' }],
+    ['quiénes están libres en marzo', { intent: 'disponibles', mes: 'marzo' }],
+    ['ancianos libres en febrero de Castillo con el bosquejo 45', { intent: 'disponibles', mes: 'febrero', congregacion: 'Castillo', rol: 'anciano', tema: 45 }],
+    ['quién puede el 14 de marzo', { intent: 'quien_puede', dia: 14, mes: 'marzo' }],
+    ['quiénes no pueden en abril', { intent: 'no_disponibles', mes: 'abril' }],
+    ['quién viene a Aguayo el sábado', { intent: 'visitas', congregacion: 'Aguayo', cuando: 'proximo_sabado' }],
+    ['qué hermano llega a Aguayo el 20 de diciembre', { intent: 'visitas', congregacion: 'Aguayo', dia: 20, mes: 'diciembre' }],
+    ['quién sale de Castillo en enero', { intent: 'salidas', congregacion: 'Castillo', mes: 'enero' }],
+    ['a dónde va Pedro Gómez el 5 de enero', { intent: 'persona_agenda', nombre: 'Pedro Gómez', dia: 5, mes: 'enero' }],
+    ['Pedro Gómez está libre el 14 de marzo', { intent: 'persona_fecha', nombre: 'Pedro Gómez', dia: 14, mes: 'marzo' }],
+    ['disponibilidad de Pedro Gómez en marzo', { intent: 'persona_fecha', nombre: 'Pedro Gómez', mes: 'marzo' }],
+    ['pásame el cel de gabrel matos', { intent: 'telefono', nombre: 'gabrel matos' }],
+    ['dame los datos de juan perez de los rios', { intent: 'ficha', nombre: 'juan perez', congregacion: 'los rios' }],
+    ['cuándo le toca a Gabriel Matos', { intent: 'ficha', nombre: 'Gabriel Matos' }],
+    ['qué notas tiene israel de castro', { intent: 'notas', nombre: 'israel de castro' }],
+    ['qué cánticos usa gabriel matos', { intent: 'canticos_persona', nombre: 'gabriel matos' }],
+    ['quiénes tienen el cántico 88', { intent: 'cantico', cantico: 88 }],
+    ['de qué trata el tema 45', { intent: 'tema', tema: 45 }],
+    ['cuáles son los cánticos que más se repiten', { intent: 'canticos_top' }],
+    ['recomiéndame a alguien para el sábado que viene', { intent: 'recomendar', cuando: 'proximo_sabado' }],
+    ['necesito un orador para el 3 de abril en Aguayo', { intent: 'recomendar', dia: 3, mes: 'abril', congregacion: 'Aguayo' }],
+    ['hay conflictos en las asignaciones de enero', { intent: 'revisar', mes: 'enero' }],
+    ['cómo vamos esta semana', { intent: 'revisar', cuando: 'esta_semana' }],
+    ['hazme el pdf de discursos de marzo', { intent: 'pdf', mes: 'marzo' }],
+    ['qué discursos vienen', { intent: 'proximos' }],
+    ['quién es el encargado de Aguayo', { intent: 'encargado', congregacion: 'Aguayo' }],
+    ['quién lleva más tiempo sin salir', { intent: 'sin_discursar' }],
+    ['quién ha dado más discursos', { intent: 'mas_veces' }],
+    ['cuántos ancianos tiene Castillo', { intent: 'conteo', congregacion: 'Castillo', rol: 'anciano' }],
+    ['qué congregaciones hay', { intent: 'congregaciones' }],
+    ['cuál es la capital de Francia', { intent: 'ninguno' }]
+  ];
+  function aiExamples(q) {
+    var qt = {}; clean(q).split(' ').forEach(function (t) { if (t.length >= 3 && !STOP[t]) qt[t] = 1; });
+    var sc = AI_BANK.map(function (e, i) {
+      var n = 0; clean(e[0]).split(' ').forEach(function (t) { if (qt[t]) n++; });
+      return { e: e, i: i, n: n };
+    });
+    var top = sc.slice().sort(function (a, b) { return b.n - a.n || a.i - b.i; }).slice(0, 4);
+    var picked = top.map(function (x) { return x.e; });
+    var none = AI_BANK[AI_BANK.length - 1];
+    if (picked.indexOf(none) < 0) picked.push(none);
+    return picked.reverse();
+  }
   function aiMessages(q) {
-    var t = startOfDay(new Date()), sab = [], dom = [], i;
-    for (i = 0; i < 28 && (sab.length < 4 || dom.length < 4); i++) { var d = addDays(t, i); if (d.getDay() === 6 && sab.length < 4) sab.push(fechaTxt(d)); if (d.getDay() === 0 && dom.length < 4) dom.push(fechaTxt(d)); }
-    var hoy = DIAS_ES[t.getDay()] + ' ' + fechaTxt(t) + ' de ' + t.getFullYear(), man = fechaTxt(addDays(t, 1)), pas = fechaTxt(addDays(t, 2));
     var matriz = matrizActual() || '(sin definir)';
-    var sys = 'Eres un traductor de consultas de la app DiscursApp. Reescribe la pregunta del usuario en UNA sola línea usando uno de los formatos de abajo. Responde SOLO con la consulta reescrita, sin comillas ni explicaciones. Copia los nombres y congregaciones tal como los escribió el usuario; no inventes ninguno. Si no encaja en ningún formato, responde exactamente: NO\n' +
-      'Hoy es ' + hoy + '. Mañana = ' + man + '. Pasado mañana = ' + pas + '. Próximos sábados: ' + sab.join(', ') + '. Próximos domingos: ' + dom.join(', ') + '. Congregación matriz: ' + matriz + '.\n' +
-      'Formatos:\n' +
-      '- disponibles en <mes> [de <congregación>] [ancianos|siervos] [con el bosquejo N] [con el cántico N]\n' +
-      '- quién puede el <día> de <mes> [de <congregación>]\n' +
-      '- quién viene a <congregación> el <día> de <mes>\n' +
-      '- salidas de <congregación> en <mes>\n' +
-      '- <Nombre Apellido> disponible el <día> de <mes>\n' +
-      '- ficha de <Nombre> | teléfono de <Nombre> | notas de <Nombre> | cánticos de <Nombre>\n' +
-      '- tema <N> | cántico <N> | cánticos más usados\n' +
-      '- recomiéndame un orador para el <día> de <mes> [en <congregación>]\n' +
-      '- revisa los conflictos de <mes> | resumen de esta semana\n' +
-      '- próximos discursos [de <congregación>] | encargado de <congregación>\n' +
-      '- pdf de discursos [de <mes>]\n' +
-      '- no disponibles en <mes> [de <congregación>] [ancianos|siervos]\n' +
-      '- quién lleva más tiempo sin discursar [en <congregación>] | quién ha discursado más veces\n' +
-      '- discursos pasados [de <congregación>]\n' +
-      '- cuántos ancianos|siervos hay [en <congregación>] | lista de congregaciones\n' +
-      'Ejemplos:\n' +
-      'Usuario: quiénes no pueden en feb -> no disponibles en febrero\n' +
-      'Usuario: quién tá libre pa marzo -> disponibles en marzo\n' +
-      'Usuario: el que más tiempo lleva sin salir -> quién lleva más tiempo sin discursar\n' +
-      'Usuario: cuántos ancianos tiene Castillo -> cuántos ancianos hay en Castillo\n' +
-      'Usuario: qué congregaciones hay -> lista de congregaciones\n' +
-      'Usuario: dime quién habló el mes pasado en Aguayo -> discursos pasados de Aguayo\n' +
-      'Usuario: ¿quién me puede dar un discurso pasado mañana? -> quién puede el ' + pas + '\n' +
-      'Usuario: pásame el cel de gabrel matos -> teléfono de gabrel matos\n' +
-      'Usuario: quiénes cantan el 88 -> cántico 88\n' +
-      'Usuario: ¿qué hermano llega a Aguayo el próximo sábado? -> quién viene a Aguayo el ' + sab[0] + '\n' +
-      'Usuario: dame un orador para el sábado que viene -> recomiéndame un orador para el ' + sab[0] + '\n' +
-      'Usuario: cuál es la capital de Francia -> NO';
-    return [{ role: 'system', content: sys }, { role: 'user', content: String(q) }];
+    var sys = 'Extrae los datos de la pregunta de una app de discursos públicos y responde SOLO un JSON. ' +
+      'intent: disponibles=quién está libre en un mes; quien_puede=quién puede en una fecha; no_disponibles; visitas=quién viene a una congregación; salidas=quién sale de una congregación; persona_fecha=disponibilidad de una persona; persona_agenda=a dónde va una persona; ficha, telefono, notas, canticos_persona=datos de una persona; tema=un bosquejo; cantico=quién usa un cántico; canticos_top; recomendar=sugerir un orador; revisar=conflictos o resumen; pdf; proximos=próximos discursos; encargado; sin_discursar; mas_veces; conteo; congregaciones; ninguno=no tiene relación con la app. ' +
+      'Copia nombres y congregaciones tal como están escritos en la pregunta. Usa cuando solo para fechas relativas (hoy, mañana, pasado mañana, próximo sábado…); si hay día y mes usa dia y mes. Congregación matriz: ' + matriz + '.';
+    var msgs = [{ role: 'system', content: sys }];
+    aiExamples(q).forEach(function (e) { msgs.push({ role: 'user', content: e[0] }); msgs.push({ role: 'assistant', content: JSON.stringify(fullSlots(e[1])) }); });
+    msgs.push({ role: 'user', content: String(q) });
+    return msgs;
   }
-  function aiClean(out) {
-    var l = String(out == null ? '' : out).split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean)[0] || '';
-    l = l.replace(/^(consulta|respuesta)\s*:\s*/i, '').replace(/^[-*>→\s"'`«“]+/, '').replace(/["'`»”.\s]+$/, '').trim();
-    return l.length <= 160 ? l : '';
+  function aiParse(txt) {
+    var t = String(txt == null ? '' : txt), m = t.match(/\{[\s\S]*\}/);
+    if (!m) return null;
+    try { var o = JSON.parse(m[0]); return o && typeof o === 'object' ? o : null; } catch (e) { return null; }
   }
-  var TPL_WORDS = 'no veces sin tiempo lleva discursar discursado pasados historial lista congregaciones cuantos disponibles disponible quien puede viene vendra salidas salida ficha telefono notas cantico canticos tema recomiendame orador para conflictos revisa resumen esta semana proximos proxima discursos encargado pdf mes ancianos siervos con bosquejo cuantos discursantes hay mas usados ministeriales'.split(' ');
+  function resolveCong(str) {
+    var c = String(str || '').trim();
+    if (!c) return { ok: true, name: '' };
+    var q = clean(c), cg = detectCong(q);
+    if (cg) return { ok: true, name: cg };
+    var best = '', bd = 3;
+    congNames().forEach(function (n) { var d = lev(clean(n), q); if (d < bd) { bd = d; best = n; } });
+    return best && bd <= 2 ? { ok: true, name: best } : { ok: false, name: '' };
+  }
+  function aiQuery(o, text) {
+    if (!o || AI_INTENTS.indexOf(o.intent) < 0 || o.intent === 'ninguno') return null;
+    var mes = ''; if (o.mes && MESES.some(function (m) { return m.toLowerCase() === String(o.mes).toLowerCase(); })) mes = String(o.mes).toLowerCase();
+    var dia = (+o.dia >= 1 && +o.dia <= 31 && mes) ? +o.dia : 0;
+    var CU = { hoy: 'hoy', manana: 'mañana', pasado_manana: 'pasado mañana', proximo_sabado: 'el próximo sábado', proximo_domingo: 'el próximo domingo', esta_semana: 'esta semana', proxima_semana: 'la próxima semana', fin_de_semana: 'este fin de semana' };
+    var F = dia ? 'el ' + dia + ' de ' + mes : (CU[o.cuando] || '');
+    var cr = resolveCong(o.congregacion); if (!cr.ok) return null;
+    var C = cr.name, N = String(o.nombre || '').trim(), R = o.rol === 'anciano' ? 'ancianos' : o.rol === 'siervo' ? 'siervos ministeriales' : '';
+    var tema = +o.tema > 0 ? +o.tema : 0, can = +o.cantico > 0 ? +o.cantico : 0, q = null;
+    var needN = ['persona_fecha', 'persona_agenda', 'ficha', 'telefono', 'notas', 'canticos_persona'];
+    if (needN.indexOf(o.intent) >= 0 && !N) return null;
+    switch (o.intent) {
+      case 'disponibles': q = F && dia ? 'quién puede ' + F : 'disponibles ' + (mes ? 'en ' + mes : (F ? F : 'este mes')) + (R ? ' ' + R : '') + (tema ? ' con el bosquejo ' + tema : '') + (can ? ' con el cántico ' + can : ''); if (C) q += ' de ' + C; break;
+      case 'quien_puede': q = 'quién puede ' + (F || (mes ? 'en ' + mes : 'este sábado')) + (C ? ' de ' + C : '') + (R ? ' ' + R : ''); break;
+      case 'no_disponibles': q = 'no disponibles en ' + (mes || 'este mes') + (C ? ' de ' + C : '') + (R ? ' ' + R : ''); break;
+      case 'visitas': q = 'quién viene a ' + (C || 'la matriz') + (F ? ' ' + F : mes ? ' en ' + mes : ''); if (!C) q = 'quién viene' + (F ? ' ' + F : mes ? ' en ' + mes : ''); break;
+      case 'salidas': q = 'salidas de ' + (C || 'la matriz') + (F ? ' ' + F : mes ? ' en ' + mes : ''); if (!C) q = 'quién sale' + (F ? ' ' + F : mes ? ' en ' + mes : ''); break;
+      case 'persona_fecha': q = N + (C ? ' de ' + C : '') + ' disponible ' + (F || (mes ? 'en ' + mes : '')); break;
+      case 'persona_agenda': q = F ? 'a dónde va ' + N + (C ? ' de ' + C : '') + ' ' + F : 'próximos discursos de ' + N + (C ? ' de ' + C : ''); break;
+      case 'ficha': q = 'ficha de ' + N + (C ? ' de ' + C : ''); break;
+      case 'telefono': q = 'teléfono de ' + N + (C ? ' de ' + C : ''); break;
+      case 'notas': q = 'notas de ' + N + (C ? ' de ' + C : ''); break;
+      case 'canticos_persona': q = 'cánticos de ' + N + (C ? ' de ' + C : ''); break;
+      case 'tema': if (!tema) return null; q = 'tema ' + tema; break;
+      case 'cantico': if (!can) return null; q = 'cántico ' + can + (tema ? ' en el tema ' + tema : '') + (C ? ' en ' + C : '') + (R ? ' ' + R : ''); break;
+      case 'canticos_top': q = 'cánticos más usados' + (C ? ' en ' + C : ''); break;
+      case 'recomendar': q = 'recomiéndame un orador' + (F ? ' para ' + F : '') + (C ? ' en ' + C : '') + (R ? ' ' + R : ''); break;
+      case 'revisar': q = 'revisa los conflictos de ' + (mes || CU[o.cuando] || 'los próximos días'); break;
+      case 'pdf': q = 'pdf de discursos' + (mes ? ' de ' + mes : ''); break;
+      case 'proximos': q = 'próximos discursos' + (C ? ' de ' + C : ''); break;
+      case 'encargado': q = C ? 'encargado de ' + C : 'quién es el encargado de discursos'; break;
+      case 'sin_discursar': q = 'quién lleva más tiempo sin discursar' + (C ? ' en ' + C : '') + (R ? ' ' + R : ''); break;
+      case 'mas_veces': q = 'quién ha discursado más veces' + (C ? ' en ' + C : ''); break;
+      case 'conteo': q = 'cuántos ' + (R || 'discursantes') + ' hay' + (C ? ' en ' + C : ''); break;
+      case 'congregaciones': q = 'lista de congregaciones'; break;
+    }
+    return q && aiSafe(text, q) ? q.replace(/\s+/g, ' ').trim() : null;
+  }
+  var TPL_WORDS = 'manana hoy sabado domingo la matriz no veces sin tiempo lleva discursar discursado pasados historial lista congregaciones cuantos disponibles disponible quien puede viene vendra salidas salida ficha telefono notas cantico canticos tema recomiendame orador para conflictos revisa resumen esta semana proximos proxima discursos encargado pdf mes ancianos siervos con bosquejo cuantos discursantes hay mas usados ministeriales'.split(' ');
   function aiSafe(q, rew) {
     var allowed = {}, qtoks = clean(q).split(' ').filter(Boolean);
     function addAll(str) { clean(str).split(' ').forEach(function (t) { if (t) allowed[t] = 1; }); }
@@ -1271,11 +1351,12 @@
     });
   }
   async function aiRewrite(text) {
-    var eng = await aiLoad();
-    var res = await eng.chat.completions.create({ messages: aiMessages(text), temperature: 0, max_tokens: 60 });
-    var out = aiClean(res && res.choices && res.choices[0] && res.choices[0].message && res.choices[0].message.content);
-    if (!out || /^no\b/i.test(out) || !aiSafe(text, out)) return null;
-    return out;
+    var eng = await aiLoad(), req = { messages: aiMessages(text), temperature: 0, max_tokens: 140 }, res;
+    try { req.response_format = { type: 'json_object', schema: JSON.stringify(aiSchema()) }; res = await eng.chat.completions.create(req); }
+    catch (e1) { delete req.response_format; res = await eng.chat.completions.create(req); }
+    aiTouch();
+    var raw = res && res.choices && res.choices[0] && res.choices[0].message && res.choices[0].message.content;
+    return aiQuery(aiParse(raw), text);
   }
   function snapshot() { return { raw: last.raw, spk: last.spk, cong: last.cong }; }
   function restore(sn) { last.raw = sn.raw; last.spk = sn.spk; last.cong = sn.cong; }
@@ -1285,7 +1366,7 @@
       var rew = await aiRewrite(text);
       if (!rew) return fallbackHtml;
       var out = responder(rew);
-      if (isFallback(out)) { restore(sn); return fallbackHtml; }
+      if (isFallback(out) || weakHit) { restore(sn); return fallbackHtml; }
       return '<span class="dsa-dim">Entendí con IA: «' + esc(rew) + '»</span><br>' + out;
     } catch (e) {
       restore(sn);
@@ -1293,7 +1374,7 @@
     }
   }
 
-  W.__dsAsistente = { responder: responder, elegir: elegir, saludo: saludo, ai: { state: ai, rewrite: aiRewrite, answer: aiAnswer, messages: aiMessages, safe: aiSafe, clean: aiClean, isFallback: isFallback, snapshot: snapshot, restore: restore } };
+  W.__dsAsistente = { responder: responder, elegir: elegir, saludo: saludo, weak: function () { return weakHit; }, ai: { state: ai, rewrite: aiRewrite, answer: aiAnswer, messages: aiMessages, query: aiQuery, parse: aiParse, schema: aiSchema, safe: aiSafe, isFallback: isFallback, snapshot: snapshot, restore: restore } };
   if (typeof document === 'undefined') return;
 
   /* ---------- interfaz ---------- */
@@ -1336,11 +1417,12 @@
     }
     var aiBtn = p.querySelector('#dsa-ai');
     var titleEl = p.querySelector('.dsa-head span');
+    ai.onIdle = function () { aiBtnState(); };
     function aiBtnState(st) {
       st = st || (ai.on ? (ai.engine ? 'ready' : ai.loading ? 'loading' : 'idle') : 'off');
       aiBtn.className = ai.on ? 'on' : '';
       aiBtn.textContent = st === 'ready' ? 'IA ●' : st === 'loading' ? 'IA …' : st === 'error' ? 'IA !' : 'IA';
-      aiBtn.title = st === 'ready' ? 'IA local activa' : st === 'loading' ? 'Cargando la IA local…' : st === 'error' ? 'La IA local no pudo cargar: ' + (ai.err || '') : 'IA local (opcional)';
+      aiBtn.title = st === 'ready' ? 'IA local activa' : st === 'loading' ? 'Cargando la IA local…' : st === 'error' ? 'La IA local no pudo cargar: ' + (ai.err || '') : ai.on ? 'IA local en reposo (se carga al usarla)' : 'IA local (opcional)';
       titleEl.textContent = ai.on ? 'Asistente IA' : 'Asistente';
     }
     function aiWarm() {
@@ -1349,7 +1431,7 @@
       aiLoad().then(function () { aiBtnState(); }, function () { aiBtnState('error'); });
     }
     function aiConsent() {
-      add('<b>Asistente con IA local</b><br>Para entender preguntas con tus propias palabras, el asistente usa un modelo pequeño (<b>' + esc(aiModelId().split('-MLC')[0]) + '</b>, usa unos ' + aiMemMB() + ' MB de memoria) que se descarga <b>una sola vez</b> y queda guardado en este dispositivo. La descarga viene de Hugging Face y GitHub; <b>tus preguntas y tus datos no salen del dispositivo</b>. Las respuestas siguen saliendo de tus datos: la IA solo reformula la pregunta cuando el asistente normal no la entiende.<br><span class="dsa-dim">Recomiendo hacerlo con Wi‑Fi.</span><br><button type="button" class="dsa-pick" data-act="ai-on">Activar IA local</button> <button type="button" class="dsa-pick" data-act="ai-no">Ahora no</button>', 'dsa-b');
+      add('<b>Asistente con IA local</b><br>Para entender preguntas con tus propias palabras, el asistente usa un modelo pequeño (<b>' + esc(aiModelId().split('-MLC')[0]) + '</b>, usa unos ' + aiMemMB() + ' MB de memoria) que se descarga <b>una sola vez</b> y queda guardado en este dispositivo; la memoria se libera sola tras unos minutos sin usarlo. La descarga viene de Hugging Face y GitHub; <b>tus preguntas y tus datos no salen del dispositivo</b>. Las respuestas siguen saliendo de tus datos: la IA solo reformula la pregunta cuando el asistente normal no la entiende.<br><span class="dsa-dim">Recomiendo hacerlo con Wi‑Fi.</span><br><button type="button" class="dsa-pick" data-act="ai-on">Activar IA local</button> <button type="button" class="dsa-pick" data-act="ai-no">Ahora no</button>', 'dsa-b');
     }
     function aiPanel() {
       if (!aiSupported()) { add('Este navegador no tiene <b>WebGPU</b>, necesario para la IA local. El asistente sigue funcionando igual sin ella. Prueba con Safari reciente (iOS 26), o Chrome/Edge actualizados.', 'dsa-b'); return; }
@@ -1379,7 +1461,7 @@
       add(esc(text), 'dsa-u');
       var sn = snapshot(), ans;
       try { ans = responder(text); } catch (e) { console.warn('Asistente:', e); ans = 'Ocurrió un error al procesar la pregunta.'; }
-      if (ai.on && isFallback(ans)) {
+      if (ai.on && (isFallback(ans) || weakHit)) {
         restore(sn);
         var pm = add('<span class="dsa-dim">Pensando con la IA local…</span>', 'dsa-b');
         aiAnswer(text, ans).then(function (html) { pm.innerHTML = html; msgs.scrollTop = msgs.scrollHeight; });
