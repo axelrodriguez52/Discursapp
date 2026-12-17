@@ -256,7 +256,7 @@
   }
 
   function helpText() {
-    var iaNote = (typeof ai !== 'undefined' && ai && ai.on) ? '<li><b>IA:</b> escribe con tus propias palabras; la IA local entiende cada pregunta y la traduce a estos mismos datos (nada sale del dispositivo)</li>' : '';
+    var iaNote = (typeof ai !== 'undefined' && ai && ai.on) ? '<li><b>IA:</b> escribe con tus propias palabras; la IA (MiMo, en la nube) entiende cada pregunta y la traduce a estos mismos datos — solo sale el texto de la pregunta, nunca tus datos</li>' : '';
     return '<b>Puedo responder con los datos cargados en la app:</b><ul>' + iaNote +
       '<li>Disponibles: <i>«discursantes disponibles en marzo»</i>, <i>«ancianos disponibles este mes de Aguayo»</i></li>' +
       '<li>Recomendar: <i>«recomiéndame un orador para el 20 de diciembre»</i> (ordena por tiempo sin discursar y sugiere bosquejos)</li>' +
@@ -1313,43 +1313,28 @@
     return noteOut + out;
   }
 
-  /* ---------- IA local (WebLLM): corre en el dispositivo; cuando está activa, es la que atiende cada pregunta ---------- */
-  var SELF_SRC = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) || '';
-  var WEBLLM_FILE = 'vendor/web-llm-0.2.88.js';
-  var ai = { on: false, pref: 'ask', engine: null, loading: null, err: '', modelId: '', webllm: null };
-  try { var pv = W.localStorage && W.localStorage.getItem('dsa_ai'); ai.pref = pv === '1' ? 'on' : pv === '0' ? 'off' : 'ask'; } catch (e) {}
-  ai.on = ai.pref === 'on';
+  /* ---------- IA en la nube (MiMo V2.6 Flash): entiende las preguntas; las respuestas salen de tus datos locales ---------- */
+  var ai = { on: false, pref: 'ask', key: '', err: '', onIdle: null };
+  var CLOUD_BASE = 'https://tokenharbor.ai/v1';
+  var CLOUD_MODEL = 'mimo-v2.6-flash:free';
+  try {
+    var LS = W.localStorage;
+    if (LS) { ai.key = String(LS.getItem('dsa_ai_key') || ''); var pv = String(LS.getItem('dsa_ai') || ''); ai.pref = pv === '0' ? 'off' : (ai.key ? 'on' : 'ask'); }
+  } catch (e) {}
+  ai.on = !!ai.key && ai.pref !== 'off';
   function aiSave() { ai.pref = ai.on ? 'on' : 'off'; try { W.localStorage.setItem('dsa_ai', ai.on ? '1' : '0'); } catch (e) {} }
-  function aiMobile() {
-    var n = typeof navigator !== 'undefined' ? navigator : {};
-    return /iPhone|iPad|iPod|Android|Mobile/i.test(n.userAgent || '') || (/Macintosh/.test(n.userAgent || '') && n.maxTouchPoints > 1) || (n.deviceMemory && n.deviceMemory <= 4);
-  }
-  function aiModelId() { return 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC'; }
-  function aiMemMB() { return 945; }
-  function aiSupported() { return !!(W.__dsWebLLM || (typeof navigator !== 'undefined' && navigator.gpu)); }
-  var idleT = null; ai.idleMs = 240000; ai.onIdle = null;
-  function aiTouch() {
-    clearTimeout(idleT);
-    idleT = setTimeout(function () { if (ai.engine) { try { ai.engine.unload(); } catch (e) {} ai.engine = null; if (ai.onIdle) ai.onIdle(); } }, ai.idleMs);
-  }
+  function aiKeySave(k) { ai.key = k; try { W.localStorage.setItem('dsa_ai_key', k); } catch (e) {} }
+  function aiKeyDel() { ai.key = ''; try { W.localStorage.removeItem('dsa_ai_key'); } catch (e) {} }
+  function aiSupported() { return typeof fetch === 'function'; }
   function isFallback(html) { return String(html).indexOf('No encontré eso en los datos') >= 0; }
-  async function aiModule() {
-    if (ai.webllm) return ai.webllm;
-    ai.webllm = W.__dsWebLLM || await import(new URL(WEBLLM_FILE, SELF_SRC || document.baseURI).href);
-    return ai.webllm;
-  }
-  async function aiLoad(onProgress) {
-    if (ai.engine) return ai.engine;
-    if (!ai.loading) {
-      ai.loading = (async function () {
-        var mod = await aiModule();
-        ai.modelId = aiModelId();
-        ai.engine = await mod.CreateMLCEngine(ai.modelId, { initProgressCallback: function (r) { if (onProgress) onProgress(r); } });
-        aiTouch();
-        return ai.engine;
-      })();
-    }
-    try { return await ai.loading; } catch (e) { ai.err = String((e && e.message) || e); throw e; } finally { ai.loading = null; }
+  async function aiPost(body) {
+    var r = await fetch(CLOUD_BASE + '/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + ai.key },
+      body: JSON.stringify(body)
+    });
+    if (!r.ok) { var t = ''; try { t = (await r.text()).slice(0, 140); } catch (e) {} var er = new Error('HTTP ' + r.status + (t ? ' ' + t : '')); er.status = r.status; throw er; }
+    return r.json();
   }
   var DIAS_ES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
   function fechaTxt(d) { return d.getDate() + ' de ' + MESES[d.getMonth()].toLowerCase(); }
@@ -1483,27 +1468,38 @@
       return qtoks.some(function (k) { return lev(t, k) <= 2; });
     });
   }
-  async function aiRewrite(text, onProgress) {
-    var eng = await aiLoad(onProgress), req = { messages: aiMessages(text), temperature: 0, max_tokens: 140 }, res;
-    try { req.response_format = { type: 'json_object', schema: JSON.stringify(aiSchema()) }; res = await eng.chat.completions.create(req); }
-    catch (e1) { delete req.response_format; res = await eng.chat.completions.create(req); }
-    aiTouch();
+  async function aiRewrite(text) {
+    var msgs = aiMessages(text);
+    var req = { model: CLOUD_MODEL, messages: msgs, temperature: 0, max_tokens: 160, thinking: { type: 'disabled' } };
+    var attempts = [
+      function () { var b = Object.assign({}, req); b.response_format = { type: 'json_object', schema: JSON.stringify(aiSchema()) }; return b; },
+      function () { return Object.assign({}, req); },
+      function () { var b = Object.assign({}, req); delete b.thinking; return b; },
+      function () { return { model: CLOUD_MODEL, messages: msgs }; }
+    ];
+    var res = null;
+    for (var i = 0; i < attempts.length; i++) {
+      try { res = await aiPost(attempts[i]()); break; }
+      catch (e) { if (!((e && (e.status === 400 || e.status === 422)) && i < attempts.length - 1)) throw e; }
+    }
     var raw = res && res.choices && res.choices[0] && res.choices[0].message && res.choices[0].message.content;
     return aiQuery(aiParse(raw), text);
   }
   function snapshot() { return { raw: last.raw, spk: last.spk, cong: last.cong }; }
   function restore(sn) { last.raw = sn.raw; last.spk = sn.spk; last.cong = sn.cong; }
-  async function aiAnswer(text, fallbackHtml, onProgress) {
+  async function aiAnswer(text, fallbackHtml) {
+    if (!ai.on) return fallbackHtml;
     var sn = snapshot();
     try {
-      var rew = await aiRewrite(text, onProgress);
+      var rew = await aiRewrite(text);
       if (!rew) return fallbackHtml;
       var out = responder(rew);
       if (isFallback(out) || weakHit) { restore(sn); return fallbackHtml; }
       return '<span class="dsa-dim">Entendí con IA: «' + esc(rew) + '»</span><br>' + out;
     } catch (e) {
       restore(sn);
-      return fallbackHtml + '<br><span class="dsa-dim">La IA local no está disponible ahora (' + esc(String((e && e.message) || e).slice(0, 80)) + ').</span>';
+      ai.err = String((e && e.message) || e);
+      return fallbackHtml + '<br><span class="dsa-dim">La IA no está disponible ahora (' + esc(ai.err.slice(0, 80)) + ').</span>';
     }
   }
 
@@ -1540,7 +1536,7 @@
     fab.id = 'dsa-fab'; fab.type = 'button'; fab.title = 'Asistente'; fab.setAttribute('aria-label', 'Abrir asistente'); fab.textContent = '💬';
     var p = document.createElement('div');
     p.id = 'dsa-panel'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Asistente');
-    p.innerHTML = '<div class="dsa-head"><span>Asistente</span><button type="button" id="dsa-ai" title="IA local (opcional)">IA</button><button type="button" id="dsa-clear">Limpiar</button><button type="button" id="dsa-close" aria-label="Cerrar">✕</button></div>' +
+    p.innerHTML = '<div class="dsa-head"><span>Asistente</span><button type="button" id="dsa-ai" title="IA (nube)">IA</button><button type="button" id="dsa-clear">Limpiar</button><button type="button" id="dsa-close" aria-label="Cerrar">✕</button></div>' +
       '<div id="dsa-msgs"></div><div id="dsa-chips"></div>' +
       '<form id="dsa-form" autocomplete="off"><input id="dsa-in" type="text" placeholder="Pregunta sobre discursantes, fechas, contactos…" enterkeyhint="send"><button id="dsa-send" type="submit">Enviar</button></form>';
     document.body.appendChild(fab); document.body.appendChild(p);
@@ -1552,40 +1548,43 @@
     var titleEl = p.querySelector('.dsa-head span');
     ai.onIdle = function () { aiBtnState(); };
     function aiBtnState(st) {
-      st = st || (ai.on ? (ai.engine ? 'ready' : ai.loading ? 'loading' : 'idle') : 'off');
+      st = st || (ai.on ? 'ready' : 'off');
       aiBtn.className = ai.on ? 'on' : '';
       aiBtn.textContent = st === 'ready' ? 'IA ●' : st === 'loading' ? 'IA …' : st === 'error' ? 'IA !' : 'IA';
-      aiBtn.title = st === 'ready' ? 'IA local activa' : st === 'loading' ? 'Cargando la IA local…' : st === 'error' ? 'La IA local no pudo cargar: ' + (ai.err || '') : ai.on ? 'IA local en reposo (se carga al usarla)' : 'IA local (opcional)';
+      aiBtn.title = st === 'ready' ? 'IA (MiMo en la nube) activa' : st === 'loading' ? 'Validando la clave…' : st === 'error' ? 'La IA no respondió: ' + (ai.err || '') : 'IA (nube) — pega tu clave para activarla';
       titleEl.textContent = ai.on ? 'Asistente IA' : 'Asistente';
     }
-    function aiWarm() {
-      if (!ai.on || ai.engine || ai.loading || !aiSupported()) return;
-      aiBtnState('loading');
-      aiLoad().then(function () { aiBtnState(); }, function () { aiBtnState('error'); });
-    }
     function aiConsent() {
-      add('<b>Asistente con IA local</b><br>Para entender preguntas con tus propias palabras, el asistente usa un modelo pequeño (<b>' + esc(aiModelId().split('-MLC')[0]) + '</b>, usa unos ' + aiMemMB() + ' MB de memoria) que se descarga <b>una sola vez</b> y queda guardado en este dispositivo; la memoria se libera sola tras unos minutos sin usarlo. La descarga viene de Hugging Face y GitHub; <b>tus preguntas y tus datos no salen del dispositivo</b>. Las respuestas siguen saliendo de tus datos: con la IA activa, cada pregunta la entiende la IA y se traduce a una consulta sobre estos mismos datos.<br><span class="dsa-dim">Recomiendo hacerlo con Wi‑Fi.</span><br><button type="button" class="dsa-pick" data-act="ai-on">Activar IA local</button> <button type="button" class="dsa-pick" data-act="ai-no">Ahora no</button>', 'dsa-b');
+      add('<b>Asistente con IA (MiMo V2.6 Flash en la nube)</b><br>La IA entiende tus preguntas con tus propias palabras y las traduce a consultas sobre tus datos. <b>Solo sale el texto de tu pregunta</b>: los datos de la app (teléfonos, notas, asignaciones) <b>nunca salen</b> del dispositivo. Necesitas una clave API <b>gratis</b> de <b>Token Harbor</b> (60 consultas/min): crea la cuenta en <a href="https://tokenharbor.ai" target="_blank" rel="noopener">tokenharbor.ai</a>, copia la clave y pégala aquí.<br><input id="dsa-key-in" type="password" placeholder="Pega tu clave API" autocomplete="off" style="width:100%;margin:8px 0;padding:8px;border:.5px solid var(--border-hi,#0000001a);border-radius:8px;background:var(--bg-2,#fff);color:var(--text-1,#111);font-size:13px"><button type="button" class="dsa-pick" data-act="ai-key">Guardar y activar</button> <button type="button" class="dsa-pick" data-act="ai-no">Ahora no</button>', 'dsa-b');
     }
     function aiPanel() {
-      if (!aiSupported()) { add('Este navegador no tiene <b>WebGPU</b>, necesario para la IA local. El asistente sigue funcionando igual sin ella. Prueba con Safari reciente (iOS 26), o Chrome/Edge actualizados.', 'dsa-b'); return; }
-      if (!ai.on) { aiConsent(); return; }
-      add('IA local <b>activada</b> (' + esc(aiModelId().split('-MLC')[0]) + ').<br><button type="button" class="dsa-pick" data-act="ai-off">Desactivar</button> <button type="button" class="dsa-pick" data-act="ai-del">Borrar modelo descargado</button>', 'dsa-b');
+      if (!aiSupported()) { add('Este navegador no soporta la IA en la nube. El asistente sigue funcionando sin ella.', 'dsa-b'); return; }
+      if (!ai.on) {
+        if (ai.key) add('IA <b>desactivada</b> (tu clave sigue guardada en este dispositivo).<br><button type="button" class="dsa-pick" data-act="ai-key2">Reactivar</button> <button type="button" class="dsa-pick" data-act="ai-del">Borrar clave</button>', 'dsa-b');
+        else aiConsent();
+        return;
+      }
+      add('IA <b>activa</b> (MiMo V2.6 Flash en la nube, <b>' + esc(CLOUD_MODEL) + '</b>).<br><button type="button" class="dsa-pick" data-act="ai-off">Desactivar</button> <button type="button" class="dsa-pick" data-act="ai-del">Borrar clave</button>', 'dsa-b');
     }
     async function aiActivate() {
-      ai.on = true; aiSave(); aiBtnState('loading');
-      var m = add('Descargando el modelo… <b>0%</b><br><span class="dsa-dim">Puede tardar; no cierres la app. Se hace una sola vez.</span>', 'dsa-b');
+      var inp = p.querySelector('#dsa-key-in'), k = inp ? String(inp.value || '').trim() : '';
+      if (!k) { add('Pega tu clave API para activar la IA.', 'dsa-b'); return; }
+      var prevKey = ai.key; ai.key = k; aiBtnState('loading');
+      var m = add('Validando la clave…', 'dsa-b');
       try {
-        await aiLoad(function (r) { m.innerHTML = 'Descargando el modelo… <b>' + Math.round((r.progress || 0) * 100) + '%</b><br><span class="dsa-dim">' + esc(String(r.text || '').slice(0, 90)) + '</span>'; });
-        aiBtnState();
-        m.innerHTML = '✅ IA local lista. A partir de ahora la IA es quien entiende tus preguntas con tus propias palabras.';
+        try { await aiPost({ model: CLOUD_MODEL, messages: [{ role: 'user', content: 'ok' }], max_tokens: 8 }); }
+        catch (e1) { if (e1 && (e1.status === 400 || e1.status === 422)) await aiPost({ model: CLOUD_MODEL, messages: [{ role: 'user', content: 'ok' }] }); else throw e1; }
+        aiKeySave(k); ai.on = true; aiSave(); aiBtnState();
+        if (inp) inp.value = '';
+        m.innerHTML = '✅ IA lista (MiMo V2.6 Flash). A partir de ahora la IA es quien entiende tus preguntas con tus propias palabras.';
       } catch (e) {
-        ai.on = false; aiSave(); aiBtnState();
-        m.innerHTML = 'No pude activar la IA local: ' + esc(String((e && e.message) || e).slice(0, 120)) + '.<br>El asistente sigue funcionando sin ella.';
+        ai.key = prevKey; aiBtnState();
+        m.innerHTML = 'No pude validar la clave: ' + esc(String((e && e.message) || e).slice(0, 140)) + '.<br>Revisa que esté bien copiada e inténtalo otra vez.';
       }
     }
-    async function aiDelete() {
-      try { ai.on = false; aiSave(); aiBtnState(); if (ai.engine && ai.engine.unload) await ai.engine.unload(); ai.engine = null; var mod = await aiModule(); if (mod.deleteModelAllInfoInCache) await mod.deleteModelAllInfoInCache(aiModelId()); add('Modelo borrado de este dispositivo.', 'dsa-b'); }
-      catch (e) { add('No pude borrar el modelo: ' + esc(String((e && e.message) || e).slice(0, 100)), 'dsa-b'); }
+    function aiDelete() {
+      aiKeyDel(); ai.on = false; aiSave(); aiBtnState();
+      add('Clave borrada de este dispositivo. La IA queda desactivada.', 'dsa-b');
     }
     aiBtnState();
     function greet() { add(saludo(), 'dsa-b'); msgs.lastChild.setAttribute('data-greet', '1'); }
@@ -1599,8 +1598,8 @@
       var accion = /\bpdf\b|exportar|descargar|imprimir/.test(clean(text));
       if (ai.on && aiSupported() && !wasPending && pending === null && !CHARLA.test(clean(text)) && !accion) {
         restore(sn);
-        var pm = add('<span class="dsa-dim">Pensando con la IA local…</span>', 'dsa-b');
-        aiAnswer(text, ans, function (r) { pm.innerHTML = 'Descargando la IA local… <b>' + Math.round((r.progress || 0) * 100) + '</b><br><span class="dsa-dim">Primera vez en este dispositivo; no cierres la app.</span>'; }).then(function (html) { pm.innerHTML = html; msgs.scrollTop = msgs.scrollHeight; });
+        var pm = add('<span class="dsa-dim">Pensando con la IA…</span>', 'dsa-b');
+        aiAnswer(text, ans).then(function (html) { pm.innerHTML = html; msgs.scrollTop = msgs.scrollHeight; });
         return;
       }
       add(ans, 'dsa-b');
@@ -1612,10 +1611,11 @@
       if (dq) { ask(dq); return; }
       var act = b.getAttribute('data-act');
       if (act) {
-        if (act === 'ai-on') aiActivate();
-        else if (act === 'ai-off') { ai.on = false; aiSave(); aiBtnState(); if (ai.engine && ai.engine.unload) ai.engine.unload(); ai.engine = null; add('IA local desactivada. El modelo sigue guardado en el dispositivo por si la vuelves a activar.', 'dsa-b'); }
+        if (act === 'ai-key') aiActivate();
+        else if (act === 'ai-key2') { ai.on = true; aiSave(); aiBtnState(); add('IA reactivada.', 'dsa-b'); }
+        else if (act === 'ai-off') { ai.on = false; aiSave(); aiBtnState(); add('IA desactivada. Tu clave sigue guardada; puedes reactivarla con el botón <b>IA</b>.', 'dsa-b'); }
         else if (act === 'ai-del') aiDelete();
-        else { ai.on = false; aiSave(); aiBtnState(); add('De acuerdo, el asistente sigue como hasta ahora. Puedes activar la IA cuando quieras con el botón <b>IA</b>.', 'dsa-b'); }
+        else { ai.on = false; aiSave(); aiBtnState(); add('De acuerdo, el asistente sigue con el motor normal. Puedes activar la IA cuando quieras con el botón <b>IA</b>.', 'dsa-b'); }
         return;
       }
       var r = elegir(+b.getAttribute('data-set'), +b.getAttribute('data-i'));
@@ -1629,7 +1629,7 @@
     function toggle(open) {
       var o = typeof open === 'boolean' ? open : !p.classList.contains('dsa-open');
       p.classList.toggle('dsa-open', o);
-      if (o) { if (!msgs.children.length) { greet(); if (ai.pref === 'ask' && aiSupported()) aiConsent(); } else if (msgs.children.length === 1 && msgs.firstChild.getAttribute('data-greet')) msgs.firstChild.innerHTML = saludo(); aiWarm(); setTimeout(function () { input.focus(); }, 50); }
+      if (o) { if (!msgs.children.length) { greet(); if (ai.pref === 'ask' && aiSupported()) aiConsent(); } else if (msgs.children.length === 1 && msgs.firstChild.getAttribute('data-greet')) msgs.firstChild.innerHTML = saludo(); setTimeout(function () { input.focus(); }, 50); }
     }
     fab.addEventListener('click', function () { toggle(); });
     p.querySelector('#dsa-close').addEventListener('click', function () { toggle(false); });
