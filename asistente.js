@@ -1182,9 +1182,10 @@
   /* ---------- IA local opcional (WebLLM): corre en el dispositivo, apagada por defecto ---------- */
   var SELF_SRC = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) || '';
   var WEBLLM_FILE = 'vendor/web-llm-0.2.88.js';
-  var ai = { on: false, engine: null, loading: null, err: '', modelId: '', webllm: null };
-  try { ai.on = !!(W.localStorage && W.localStorage.getItem('dsa_ai') === '1'); } catch (e) {}
-  function aiSave() { try { W.localStorage.setItem('dsa_ai', ai.on ? '1' : '0'); } catch (e) {} }
+  var ai = { on: false, pref: 'ask', engine: null, loading: null, err: '', modelId: '', webllm: null };
+  try { var pv = W.localStorage && W.localStorage.getItem('dsa_ai'); ai.pref = pv === '1' ? 'on' : pv === '0' ? 'off' : 'ask'; } catch (e) {}
+  ai.on = ai.pref === 'on';
+  function aiSave() { ai.pref = ai.on ? 'on' : 'off'; try { W.localStorage.setItem('dsa_ai', ai.on ? '1' : '0'); } catch (e) {} }
   function aiMobile() {
     var n = typeof navigator !== 'undefined' ? navigator : {};
     return /iPhone|iPad|iPod|Android|Mobile/i.test(n.userAgent || '') || (/Macintosh/.test(n.userAgent || '') && n.maxTouchPoints > 1) || (n.deviceMemory && n.deviceMemory <= 4);
@@ -1334,20 +1335,34 @@
       var d = document.createElement('div'); d.className = 'dsa-m ' + cls; d.innerHTML = html; msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight; return d;
     }
     var aiBtn = p.querySelector('#dsa-ai');
-    function aiBtnState() { aiBtn.className = ai.on ? 'on' : ''; aiBtn.textContent = ai.on ? 'IA ●' : 'IA'; }
+    var titleEl = p.querySelector('.dsa-head span');
+    function aiBtnState(st) {
+      st = st || (ai.on ? (ai.engine ? 'ready' : ai.loading ? 'loading' : 'idle') : 'off');
+      aiBtn.className = ai.on ? 'on' : '';
+      aiBtn.textContent = st === 'ready' ? 'IA ●' : st === 'loading' ? 'IA …' : st === 'error' ? 'IA !' : 'IA';
+      aiBtn.title = st === 'ready' ? 'IA local activa' : st === 'loading' ? 'Cargando la IA local…' : st === 'error' ? 'La IA local no pudo cargar: ' + (ai.err || '') : 'IA local (opcional)';
+      titleEl.textContent = ai.on ? 'Asistente IA' : 'Asistente';
+    }
+    function aiWarm() {
+      if (!ai.on || ai.engine || ai.loading || !aiSupported()) return;
+      aiBtnState('loading');
+      aiLoad().then(function () { aiBtnState(); }, function () { aiBtnState('error'); });
+    }
+    function aiConsent() {
+      add('<b>Asistente con IA local</b><br>Para entender preguntas con tus propias palabras, el asistente usa un modelo pequeño (<b>' + esc(aiModelId().split('-MLC')[0]) + '</b>, usa unos ' + aiMemMB() + ' MB de memoria) que se descarga <b>una sola vez</b> y queda guardado en este dispositivo. La descarga viene de Hugging Face y GitHub; <b>tus preguntas y tus datos no salen del dispositivo</b>. Las respuestas siguen saliendo de tus datos: la IA solo reformula la pregunta cuando el asistente normal no la entiende.<br><span class="dsa-dim">Recomiendo hacerlo con Wi‑Fi.</span><br><button type="button" class="dsa-pick" data-act="ai-on">Activar IA local</button> <button type="button" class="dsa-pick" data-act="ai-no">Ahora no</button>', 'dsa-b');
+    }
     function aiPanel() {
       if (!aiSupported()) { add('Este navegador no tiene <b>WebGPU</b>, necesario para la IA local. El asistente sigue funcionando igual sin ella. Prueba con Safari reciente (iOS 26), o Chrome/Edge actualizados.', 'dsa-b'); return; }
-      if (!ai.on) {
-        add('<b>IA local (opcional)</b><br>Descarga una sola vez un modelo pequeño (<b>' + esc(aiModelId().split('-MLC')[0]) + '</b>, usa unos ' + aiMemMB() + ' MB de memoria) y lo guarda en este dispositivo. La descarga viene de Hugging Face y GitHub; <b>tus preguntas y tus datos no salen del dispositivo</b>. Solo se usa cuando el asistente normal no entiende una pregunta, y solo reescribe la pregunta: las respuestas siguen saliendo de tus datos.<br><button type="button" class="dsa-pick" data-act="ai-on">Activar IA local</button> <button type="button" class="dsa-pick" data-act="ai-no">Ahora no</button>', 'dsa-b'); return;
-      }
+      if (!ai.on) { aiConsent(); return; }
       add('IA local <b>activada</b> (' + esc(aiModelId().split('-MLC')[0]) + ').<br><button type="button" class="dsa-pick" data-act="ai-off">Desactivar</button> <button type="button" class="dsa-pick" data-act="ai-del">Borrar modelo descargado</button>', 'dsa-b');
     }
     async function aiActivate() {
-      ai.on = true; aiSave(); aiBtnState();
+      ai.on = true; aiSave(); aiBtnState('loading');
       var m = add('Descargando el modelo… <b>0%</b><br><span class="dsa-dim">Puede tardar; no cierres la app. Se hace una sola vez.</span>', 'dsa-b');
       try {
         await aiLoad(function (r) { m.innerHTML = 'Descargando el modelo… <b>' + Math.round((r.progress || 0) * 100) + '%</b><br><span class="dsa-dim">' + esc(String(r.text || '').slice(0, 90)) + '</span>'; });
-        m.innerHTML = '✅ IA local lista. Úsala escribiendo con tus propias palabras; si el asistente normal no entiende, intentará reformularlo.';
+        aiBtnState();
+        m.innerHTML = '✅ IA local lista. Escribe con tus propias palabras; si el asistente normal no entiende, intentará reformularlo.';
       } catch (e) {
         ai.on = false; aiSave(); aiBtnState();
         m.innerHTML = 'No pude activar la IA local: ' + esc(String((e && e.message) || e).slice(0, 120)) + '.<br>El asistente sigue funcionando sin ella.';
@@ -1382,7 +1397,7 @@
         if (act === 'ai-on') aiActivate();
         else if (act === 'ai-off') { ai.on = false; aiSave(); aiBtnState(); if (ai.engine && ai.engine.unload) ai.engine.unload(); ai.engine = null; add('IA local desactivada. El modelo sigue guardado en el dispositivo por si la vuelves a activar.', 'dsa-b'); }
         else if (act === 'ai-del') aiDelete();
-        else add('De acuerdo, el asistente sigue como hasta ahora.', 'dsa-b');
+        else { ai.on = false; aiSave(); aiBtnState(); add('De acuerdo, el asistente sigue como hasta ahora. Puedes activar la IA cuando quieras con el botón <b>IA</b>.', 'dsa-b'); }
         return;
       }
       var r = elegir(+b.getAttribute('data-set'), +b.getAttribute('data-i'));
@@ -1396,7 +1411,7 @@
     function toggle(open) {
       var o = typeof open === 'boolean' ? open : !p.classList.contains('dsa-open');
       p.classList.toggle('dsa-open', o);
-      if (o) { if (!msgs.children.length) greet(); else if (msgs.children.length === 1 && msgs.firstChild.getAttribute('data-greet')) msgs.firstChild.innerHTML = saludo(); setTimeout(function () { input.focus(); }, 50); }
+      if (o) { if (!msgs.children.length) { greet(); if (ai.pref === 'ask' && aiSupported()) aiConsent(); } else if (msgs.children.length === 1 && msgs.firstChild.getAttribute('data-greet')) msgs.firstChild.innerHTML = saludo(); aiWarm(); setTimeout(function () { input.focus(); }, 50); }
     }
     fab.addEventListener('click', function () { toggle(); });
     p.querySelector('#dsa-close').addEventListener('click', function () { toggle(false); });
