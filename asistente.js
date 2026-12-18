@@ -1,5 +1,6 @@
 /* Asistente local de DiscursApp: responde con los datos ya cargados en la app.
-   No usa red ni servicios externos; nada sale del dispositivo. */
+   Sin IA activada no usa red ni servicios externos. Con IA (Google Gemini, opcional)
+   solo salen la pregunta y los datos relevantes a ella. Solo lectura: nunca edita la hoja. */
 (function () {
   'use strict';
   var W = typeof window !== 'undefined' ? window : globalThis;
@@ -255,7 +256,7 @@
   }
 
   function helpText() {
-    var iaNote = (typeof ai !== 'undefined' && ai && ai.on) ? '<li><b>IA:</b> escribe con tus propias palabras; la IA (MiMo, en la nube) entiende cada pregunta y la traduce a estos mismos datos — solo salen los datos relevantes a tu pregunta, nunca el dataset completo</li>' : '';
+    var iaNote = (typeof ai !== 'undefined' && ai && ai.on) ? '<li><b>IA:</b> escribe con tus propias palabras; la IA (Gemini, en la nube) entiende cada pregunta y la traduce a estos mismos datos — solo salen los datos relevantes a tu pregunta, nunca el dataset completo</li>' : '';
     return '<b>Puedo responder con los datos cargados en la app:</b><ul>' + iaNote +
       '<li>Disponibles: <i>«discursantes disponibles en marzo»</i>, <i>«ancianos disponibles este mes de Aguayo»</i></li>' +
       '<li>Recomendar: <i>«recomiéndame un orador para el 20 de diciembre»</i> (ordena por tiempo sin discursar y sugiere bosquejos)</li>' +
@@ -1436,28 +1437,114 @@
     return noteOut + out;
   }
 
-  /* ---------- IA en la nube (MiMo V2.6 Flash): entiende las preguntas; las respuestas salen de tus datos locales ---------- */
-  var ai = { on: false, pref: 'ask', key: '', err: '', onIdle: null };
-  var CLOUD_BASE = 'https://tokenharbor.ai/v1';
-  var CLOUD_MODEL = 'mimo-v2.6-flash:free';
+  /* ---------- IA en la nube (Google Gemini, gratis): entiende las preguntas; las respuestas salen de tus datos locales ---------- */
+  var ai = { on: false, pref: 'ask', key: '', model: '', err: '', onIdle: null };
+  var CLOUD_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+  var CLOUD_MODELS = ['gemini-3.1-flash-lite', 'gemini-3-flash-preview', 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
   try {
     var LS = W.localStorage;
-    if (LS) { ai.key = String(LS.getItem('dsa_ai_key') || ''); var pv = String(LS.getItem('dsa_ai') || ''); ai.pref = pv === '0' ? 'off' : (ai.key ? 'on' : 'ask'); }
+    if (LS) {
+      ai.key = String(LS.getItem('dsa_gemini_key') || '');
+      ai.model = String(LS.getItem('dsa_ai_model') || '');
+      var pv = String(LS.getItem('dsa_ai') || '');
+      ai.pref = pv === '0' ? 'off' : (ai.key ? 'on' : 'ask');
+      try { if (LS.getItem('dsa_ai_key')) LS.removeItem('dsa_ai_key'); } catch (e0) {}
+    }
   } catch (e) {}
+  if (!ai.model) ai.model = CLOUD_MODELS[0];
   ai.on = !!ai.key && ai.pref !== 'off';
   function aiSave() { ai.pref = ai.on ? 'on' : 'off'; try { W.localStorage.setItem('dsa_ai', ai.on ? '1' : '0'); } catch (e) {} }
-  function aiKeySave(k) { ai.key = k; try { W.localStorage.setItem('dsa_ai_key', k); } catch (e) {} }
-  function aiKeyDel() { ai.key = ''; try { W.localStorage.removeItem('dsa_ai_key'); } catch (e) {} }
+  function aiKeySave(k) { ai.key = k; try { W.localStorage.setItem('dsa_gemini_key', k); } catch (e) {} }
+  function aiKeyDel() { ai.key = ''; ai.model = CLOUD_MODELS[0]; try { W.localStorage.removeItem('dsa_gemini_key'); W.localStorage.removeItem('dsa_ai_model'); } catch (e) {} }
+  function aiModelSave(m) { ai.model = m; try { W.localStorage.setItem('dsa_ai_model', m); } catch (e) {} }
   function aiSupported() { return typeof fetch === 'function'; }
   function isFallback(html) { return String(html).indexOf('No encontré eso en los datos') >= 0; }
-  async function aiPost(body) {
-    var r = await fetch(CLOUD_BASE + '/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + ai.key },
-      body: JSON.stringify(body)
-    });
-    if (!r.ok) { var t = ''; try { t = (await r.text()).slice(0, 140); } catch (e) {} var er = new Error('HTTP ' + r.status + (t ? ' ' + t : '')); er.status = r.status; throw er; }
+  function geminiSchema(s) {
+    if (!s || typeof s !== 'object') return s;
+    if (Array.isArray(s)) return s.map(geminiSchema);
+    var o = {}, k;
+    for (k in s) {
+      if (!Object.prototype.hasOwnProperty.call(s, k) || k === 'additionalProperties') continue;
+      if (k === 'type' && typeof s[k] === 'string') o[k] = s[k].toUpperCase();
+      else if (k === 'properties' && s[k] && typeof s[k] === 'object') { o[k] = {}; for (var p in s[k]) o[k][p] = geminiSchema(s[k][p]); }
+      else o[k] = geminiSchema(s[k]);
+    }
+    return o;
+  }
+  async function aiHttp(url, opts) {
+    var r = await fetch(url, opts || {});
+    if (!r.ok) {
+      var t = '';
+      try { t = (await r.text()).slice(0, 600); } catch (e) {}
+      var msg = t;
+      try { var jj = JSON.parse(t); if (jj && jj.error && jj.error.message) msg = jj.error.message; } catch (e1) {}
+      var er = new Error('HTTP ' + r.status + (msg ? ' ' + msg.slice(0, 180) : ''));
+      er.status = r.status; throw er;
+    }
     return r.json();
+  }
+  function aiGeminiPayload(body) {
+    var msgs = Array.isArray(body.messages) ? body.messages : [];
+    var sys = [], contents = [];
+    msgs.forEach(function (m) {
+      if (!m) return;
+      var txt = String(m.content == null ? '' : m.content);
+      if (m.role === 'system') { sys.push(txt); return; }
+      contents.push({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: txt }] });
+    });
+    var out = { contents: contents };
+    if (sys.length) out.system_instruction = { parts: [{ text: sys.join('\n\n') }] };
+    var gc = {};
+    if (typeof body.temperature === 'number') gc.temperature = body.temperature;
+    if (body.max_tokens) gc.maxOutputTokens = body.max_tokens;
+    if (body.response_format && body.response_format.schema) {
+      try { var sch = typeof body.response_format.schema === 'string' ? JSON.parse(body.response_format.schema) : body.response_format.schema; gc.responseMimeType = 'application/json'; gc.responseSchema = geminiSchema(sch); } catch (e) {}
+    }
+    if (body.thinking && body.thinking.type === 'disabled') gc.thinkingConfig = { thinkingBudget: 0 };
+    if (Object.keys(gc).length) out.generationConfig = gc;
+    return out;
+  }
+  function aiModelCandidates() { return [ai.model].concat(CLOUD_MODELS).filter(function (m, i, a) { return m && a.indexOf(m) === i; }); }
+  async function aiPost(body) {
+    var payload = aiGeminiPayload(body);
+    var cands = aiModelCandidates(), lastErr = null;
+    for (var i = 0; i < cands.length; i++) {
+      var model = cands[i];
+      try {
+        var res = await aiHttp(CLOUD_BASE + '/models/' + encodeURIComponent(model) + ':generateContent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ai.key },
+          body: JSON.stringify(payload)
+        });
+        if (ai.model !== model) aiModelSave(model);
+        return res;
+      } catch (e) {
+        lastErr = e;
+        var msg = String((e && e.message) || '');
+        var rotate = !!e && (e.status === 404 || e.status === 429 || e.status === 503 || (e.status === 400 && !/api key|invalid json|generationconfig|thinking|schema|field/i.test(msg) && /not found|not supported|unsupported|not available|does not exist|deprecated|no longer/i.test(msg)));
+        if (!rotate || i >= cands.length - 1) throw e;
+      }
+    }
+    throw lastErr;
+  }
+  async function aiListModels() {
+    var res = await aiHttp(CLOUD_BASE + '/models', { headers: { 'x-goog-api-key': ai.key } });
+    var arr = (res && res.models) || [], avail = {};
+    arr.forEach(function (m) {
+      var n = String((m && m.name) || '').replace(/^models\//, '');
+      var meth = (m && m.supportedGenerationMethods) || [];
+      if (n && (!meth.length || meth.indexOf('generateContent') >= 0)) avail[n] = 1;
+    });
+    var ordered = [];
+    CLOUD_MODELS.forEach(function (n) { if (avail[n]) { ordered.push(n); delete avail[n]; } });
+    Object.keys(avail).forEach(function (n) { if (/^gemini-/.test(n) && !/image|tts|embedding|audio|live|native/i.test(n) && ordered.indexOf(n) < 0) ordered.push(n); });
+    return ordered.length ? ordered : CLOUD_MODELS.slice();
+  }
+  function aiText(res) {
+    var c = res && res.candidates && res.candidates[0];
+    var parts = c && c.content && c.content.parts;
+    if (!parts || !parts.length) return '';
+    return parts.filter(function (p) { return p && typeof p.text === 'string' && !p.thought; }).map(function (p) { return p.text; }).join('');
   }
   var DIAS_ES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
   function fechaTxt(d) { return d.getDate() + ' de ' + MESES[d.getMonth()].toLowerCase(); }
@@ -1727,14 +1814,14 @@
     var ctx = aiContext(text);
     if (!ctx) return '';
     var msgs = aiDirectMessages(text, ctx);
-    var body = { model: CLOUD_MODEL, messages: msgs, temperature: 0, max_tokens: 3000, thinking: { type: 'disabled' } };
+    var body = { messages: msgs, temperature: 0, max_tokens: 4096, thinking: { type: 'disabled' } };
     var res;
     try { res = await aiPost(body); }
     catch (e) {
       if (e && (e.status === 400 || e.status === 422)) { delete body.thinking; res = await aiPost(body); }
       else throw e;
     }
-    var raw = res && res.choices && res.choices[0] && res.choices[0].message && res.choices[0].message.content;
+    var raw = aiText(res);
     var h = aiSan(raw);
     if (!h) return '';
     return '<span class="dsa-dim">Respuesta con IA (solo con tus datos):</span><br>' + h;
@@ -1742,19 +1829,19 @@
 
   async function aiRewrite(text) {
     var msgs = aiMessages(text);
-    var req = { model: CLOUD_MODEL, messages: msgs, temperature: 0, max_tokens: 160, thinking: { type: 'disabled' } };
+    var req = { messages: msgs, temperature: 0, max_tokens: 400, thinking: { type: 'disabled' } };
     var attempts = [
       function () { var b = Object.assign({}, req); b.response_format = { type: 'json_object', schema: JSON.stringify(aiSchema()) }; return b; },
       function () { return Object.assign({}, req); },
       function () { var b = Object.assign({}, req); delete b.thinking; return b; },
-      function () { return { model: CLOUD_MODEL, messages: msgs }; }
+      function () { return { messages: msgs }; }
     ];
     var res = null;
     for (var i = 0; i < attempts.length; i++) {
       try { res = await aiPost(attempts[i]()); break; }
       catch (e) { if (!((e && (e.status === 400 || e.status === 422)) && i < attempts.length - 1)) throw e; }
     }
-    var raw = res && res.choices && res.choices[0] && res.choices[0].message && res.choices[0].message.content;
+    var raw = aiText(res);
     return aiQuery(aiParse(raw), text);
   }
   function snapshot() { return { raw: last.raw, spk: last.spk, cong: last.cong }; }
@@ -1769,7 +1856,7 @@
     restore(sn);
     // Etapa 2: la consulta no encaja con el motor → la IA responde directamente con un paquete
     // de contexto que SOLO incluye los datos relevantes a la pregunta (nunca el dataset completo).
-    var skip = s1err && [401, 402, 403, 429].indexOf(s1err.status) >= 0;
+    var skip = s1err && ([401, 402, 403, 429].indexOf(s1err.status) >= 0 || (s1err.status === 400 && /api key/i.test(String(s1err.message || ''))));
     if (!skip) {
       try {
         var d = await aiDirect(text);
@@ -1831,11 +1918,11 @@
       st = st || (ai.on ? 'ready' : 'off');
       aiBtn.className = ai.on ? 'on' : '';
       aiBtn.textContent = st === 'ready' ? 'IA ●' : st === 'loading' ? 'IA …' : st === 'error' ? 'IA !' : 'IA';
-      aiBtn.title = st === 'ready' ? 'IA (MiMo en la nube) activa' : st === 'loading' ? 'Validando la clave…' : st === 'error' ? 'La IA no respondió: ' + (ai.err || '') : 'IA (nube) — pega tu clave para activarla';
+      aiBtn.title = st === 'ready' ? 'IA (Gemini en la nube) activa' : st === 'loading' ? 'Validando la clave…' : st === 'error' ? 'La IA no respondió: ' + (ai.err || '') : 'IA (Gemini) — pega tu clave gratis para activarla';
       titleEl.textContent = ai.on ? 'Asistente IA' : 'Asistente';
     }
     function aiConsent() {
-      add('<b>Asistente con IA (MiMo V2.6 Flash en la nube)</b><br>La IA entiende tus preguntas con tus propias palabras y las traduce a consultas sobre tus datos. <b>Solo salen los datos relevantes a tu pregunta</b> (p. ej. la ficha de quien preguntas): nunca se envía el dataset completo ni datos ajenos a lo que preguntas. Necesitas una clave API <b>gratis</b> de <b>Token Harbor</b> (60 consultas/min): crea la cuenta en <a href="https://tokenharbor.ai" target="_blank" rel="noopener">tokenharbor.ai</a>, copia la clave y pégala aquí.<br><input id="dsa-key-in" type="password" placeholder="Pega tu clave API" autocomplete="off" style="width:100%;margin:8px 0;padding:8px;border:.5px solid var(--border-hi,#0000001a);border-radius:8px;background:var(--bg-2,#fff);color:var(--text-1,#111);font-size:13px"><button type="button" class="dsa-pick" data-act="ai-key">Guardar y activar</button> <button type="button" class="dsa-pick" data-act="ai-no">Ahora no</button>', 'dsa-b');
+      add('<b>Asistente con IA (Google Gemini en la nube)</b><br>La IA entiende tus preguntas con tus propias palabras y las traduce a consultas sobre tus datos. <b>Solo salen los datos relevantes a tu pregunta</b> (p. ej. la ficha de quien preguntas): nunca se envía el dataset completo ni datos ajenos a lo que preguntas. Necesitas una clave API <b>gratis</b> de <b>Google AI Studio</b> (Gemini): entra a <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, pulsa «Crear clave de API», cópiala y pégala aquí.<br><input id="dsa-key-in" type="password" placeholder="Pega tu clave API (AIza…)" autocomplete="off" style="width:100%;margin:8px 0;padding:8px;border:.5px solid var(--border-hi,#0000001a);border-radius:8px;background:var(--bg-2,#fff);color:var(--text-1,#111);font-size:13px"><button type="button" class="dsa-pick" data-act="ai-key">Guardar y activar</button> <button type="button" class="dsa-pick" data-act="ai-no">Ahora no</button>', 'dsa-b');
     }
     function aiPanel() {
       if (!aiSupported()) { add('Este navegador no soporta la IA en la nube. El asistente sigue funcionando sin ella.', 'dsa-b'); return; }
@@ -1844,22 +1931,36 @@
         else aiConsent();
         return;
       }
-      add('IA <b>activa</b> (MiMo V2.6 Flash en la nube, <b>' + esc(CLOUD_MODEL) + '</b>).<br><button type="button" class="dsa-pick" data-act="ai-off">Desactivar</button> <button type="button" class="dsa-pick" data-act="ai-del">Borrar clave</button>', 'dsa-b');
+      add('IA <b>activa</b> (Google Gemini en la nube, <b>' + esc(ai.model) + '</b>).<br><button type="button" class="dsa-pick" data-act="ai-off">Desactivar</button> <button type="button" class="dsa-pick" data-act="ai-del">Borrar clave</button>', 'dsa-b');
     }
     async function aiActivate() {
       var inp = p.querySelector('#dsa-key-in'), k = inp ? String(inp.value || '').trim() : '';
       if (!k) { add('Pega tu clave API para activar la IA.', 'dsa-b'); return; }
-      var prevKey = ai.key; ai.key = k; aiBtnState('loading');
-      var m = add('Validando la clave…', 'dsa-b');
+      var prevKey = ai.key, prevModel = ai.model;
+      ai.key = k; aiBtnState('loading');
+      var m = add('Validando la clave con Gemini…', 'dsa-b');
       try {
-        try { await aiPost({ model: CLOUD_MODEL, messages: [{ role: 'user', content: 'ok' }], max_tokens: 8 }); }
-        catch (e1) { if (e1 && (e1.status === 400 || e1.status === 422)) await aiPost({ model: CLOUD_MODEL, messages: [{ role: 'user', content: 'ok' }] }); else throw e1; }
-        aiKeySave(k); ai.on = true; aiSave(); aiBtnState();
+        var models = await aiListModels();
+        var okModel = '', lastErr = null;
+        for (var i = 0; i < models.length && i < 6; i++) {
+          ai.model = models[i];
+          try {
+            try { await aiPost({ messages: [{ role: 'user', content: 'ok' }], max_tokens: 32, thinking: { type: 'disabled' } }); }
+            catch (e1) { if (e1 && (e1.status === 400 || e1.status === 422)) await aiPost({ messages: [{ role: 'user', content: 'ok' }], max_tokens: 32 }); else throw e1; }
+            okModel = models[i]; break;
+          } catch (e2) {
+            lastErr = e2;
+            if (e2 && (e2.status === 400 || e2.status === 422 || e2.status === 404 || e2.status === 429 || e2.status === 503)) continue;
+            throw e2;
+          }
+        }
+        if (!okModel) throw lastErr || new Error('Sin modelos disponibles para esta clave');
+        aiKeySave(k); aiModelSave(okModel); ai.on = true; aiSave(); aiBtnState();
         if (inp) inp.value = '';
-        m.innerHTML = '✅ IA lista (MiMo V2.6 Flash). A partir de ahora la IA es quien entiende tus preguntas con tus propias palabras.';
+        m.innerHTML = '✅ IA lista (Google Gemini · ' + esc(okModel) + '). A partir de ahora la IA es quien entiende tus preguntas con tus propias palabras.';
       } catch (e) {
-        ai.key = prevKey; aiBtnState();
-        m.innerHTML = 'No pude validar la clave: ' + esc(String((e && e.message) || e).slice(0, 140)) + '.<br>Revisa que esté bien copiada e inténtalo otra vez.';
+        ai.key = prevKey; ai.model = prevModel; aiBtnState();
+        m.innerHTML = 'No pude validar la clave: ' + esc(String((e && e.message) || e).slice(0, 160)) + '.<br>Revisa que sea una clave de Google AI Studio (empieza por «AIza») e inténtalo otra vez.';
       }
     }
     function aiDelete() {
