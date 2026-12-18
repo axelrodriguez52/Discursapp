@@ -1649,6 +1649,17 @@
           return l;
         }).join('\n- ') });
       }
+      var qLow = clean(q0);
+      if (/(list|todos|todas|cuales|cuantos|gente|personas|discursantes|oradores|catalogo)/.test(qLow)) {
+        var wantTel = /telefono|celular|contact/.test(qLow), wantNot = /nota|anoto|observacion/.test(qLow);
+        var allSp = speakers();
+        if (allSp.length) sect.push({ p: 4, s: 'Discursantes del circuito (' + allSp.length + '):\n- ' + allSp.map(function (sp) {
+          var l = sp.nombre + ' | ' + (sp.rol || '—') + ' | ' + (sp.congregacion || '—');
+          if (wantTel && sp.telefono && sp.telefono !== '—') l += ' | tel ' + sp.telefono;
+          if (wantNot && hasNotes(sp)) l += ' | notas: ' + String(sp.notas || '').trim();
+          return l;
+        }).join('\n- ') });
+      }
       var sel = [];
       if (mesF.explicit) sel = asigs.filter(function (a) { return a._date instanceof Date && a._date.getMonth() === mesF.idx; });
       if (!sel.length) { var hoyD = new Date(); hoyD.setHours(0, 0, 0, 0); sel = asigs.filter(function (a) { return a._date instanceof Date && a._date >= hoyD; }); }
