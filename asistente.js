@@ -256,7 +256,7 @@
   }
 
   function helpText() {
-    var iaNote = (typeof ai !== 'undefined' && ai && ai.on) ? '<li><b>IA:</b> escribe con tus propias palabras; la IA (MiMo, en la nube) entiende cada pregunta y la traduce a estos mismos datos — solo sale el texto de la pregunta, nunca tus datos</li>' : '';
+    var iaNote = (typeof ai !== 'undefined' && ai && ai.on) ? '<li><b>IA:</b> escribe con tus propias palabras; la IA (MiMo, en la nube) entiende cada pregunta y la traduce a estos mismos datos — solo salen los datos relevantes a tu pregunta, nunca el dataset completo</li>' : '';
     return '<b>Puedo responder con los datos cargados en la app:</b><ul>' + iaNote +
       '<li>Disponibles: <i>«discursantes disponibles en marzo»</i>, <i>«ancianos disponibles este mes de Aguayo»</i></li>' +
       '<li>Recomendar: <i>«recomiéndame un orador para el 20 de diciembre»</i> (ordena por tiempo sin discursar y sugiere bosquejos)</li>' +
@@ -1596,6 +1596,138 @@
       return qtoks.some(function (k) { return lev(t, k) <= 2; });
     });
   }
+
+  /* ---------- contexto filtrado: solo salen a la nube los registros relevantes a la pregunta ---------- */
+  function fichaCtx(sp) {
+    var l = [sp.nombre + ' | ' + (sp.rol || '—') + ' | ' + (sp.congregacion || '—')];
+    if (sp.telefono && sp.telefono !== '—') l.push('tel: ' + sp.telefono);
+    if (sp.email) l.push('email: ' + sp.email);
+    if (hasNotes(sp)) l.push('notas: ' + String(sp.notas || '').trim());
+    var av = [], dk;
+    for (dk in (sp.disponibilidad || {})) av.push(dk + ': ' + sp.disponibilidad[dk]);
+    if (av.length) l.push('disponibilidad: ' + av.join(', '));
+    if ((sp.temas || []).length) l.push('bosquejos: ' + sp.temas.join(', '));
+    var ck = Object.keys(sp.canticos || {});
+    if (ck.length) l.push('cánticos: ' + ck.slice(0, 8).map(function (n) { return n + '=' + sp.canticos[n]; }).join(', '));
+    var rt = (W.speakerRatings || {})[sp.nombre + '|' + sp.congregacion];
+    if (rt) l.push('calificación: ' + rt);
+    return l.join(' · ');
+  }
+  function asigCtx(a) {
+    return (a.fecha || '—') + ' ' + a.nombre + ' (' + (a.origen || '?') + '→' + (a.destino || '?') + ') tema ' + (a.temaNum || '?') + (themeTitle(a.temaNum) ? ' ' + themeTitle(a.temaNum) : '') + (a.hora ? ' · ' + a.hora : '');
+  }
+  function evCtx(e) {
+    return e.fechaInicio + (e.fechaFin && e.fechaFin !== e.fechaInicio ? '→' + e.fechaFin : '') + ' ' + e.nombre + (e.tipo ? ' (' + e.tipo + ')' : '') + (e.bloquea ? ' · bloquea asignaciones' : '') + (e.notas ? ' — ' + e.notas : '');
+  }
+  function ctxTerms(q0) {
+    return q0.split(' ').filter(function (t) { return t && !GS_STOP[t] && (t.length >= 3 || /^\d+$/.test(t)); });
+  }
+  function aiContext(text) {
+    var q0 = clean(text);
+    var spks = detectSpeakers(q0), cg = detectCong(q0), mesF = detectMonth(q0);
+    var asigs = [], evs = [];
+    try { asigs = assignments(); } catch (e) {}
+    try { evs = (typeof W.cargarEventos === 'function' ? W.cargarEventos() : []) || []; } catch (e) {}
+    var sect = [];
+    sect.push({ p: 1, s: 'Congregación matriz: ' + (matrizActual() || '(sin definir)') + (cg ? '\nCongregación consultada: ' + cg : '') });
+    var ids = {};
+    if (spks.length) {
+      spks.slice(0, 6).forEach(function (sp) {
+        ids[norm(sp.nombre) + '|' + norm(sp.congregacion)] = 1;
+        sect.push({ p: 2, s: 'Persona: ' + fichaCtx(sp) });
+      });
+      var mias = asigs.filter(function (a) { return ids[norm(a.nombre) + '|' + norm(a.origen)] || ids[norm(a.nombre) + '|' + norm(a.destino)]; }).slice(0, 12);
+      if (mias.length) sect.push({ p: 3, s: 'Asignaciones de estas personas:\n- ' + mias.map(asigCtx).join('\n- ') });
+    } else {
+      if (cg) {
+        var kc = contactOf(cg);
+        if (kc) sect.push({ p: 2, s: 'Contacto de ' + cg + ': encargado ' + (kc.encargado || '—') + (kc.telefono ? ' · tel ' + kc.telefono : '') + (kc.horario ? ' · horario ' + kc.horario : '') });
+        var rc = speakers().filter(function (sp) { return clean(sp.congregacion) === clean(cg); });
+        if (rc.length) sect.push({ p: 3, s: 'Discursantes de ' + cg + ' (' + rc.length + '):\n- ' + rc.slice(0, 40).map(function (sp) {
+          var l = sp.nombre + ' | ' + (sp.rol || '—');
+          if (sp.telefono && sp.telefono !== '—') l += ' | tel ' + sp.telefono;
+          if (hasNotes(sp)) l += ' | notas: ' + String(sp.notas || '').trim();
+          return l;
+        }).join('\n- ') });
+      }
+      var sel = [];
+      if (mesF.explicit) sel = asigs.filter(function (a) { return a._date instanceof Date && a._date.getMonth() === mesF.idx; });
+      if (!sel.length) { var hoyD = new Date(); hoyD.setHours(0, 0, 0, 0); sel = asigs.filter(function (a) { return a._date instanceof Date && a._date >= hoyD; }); }
+      if (!sel.length) sel = asigs;
+      sel = sel.slice(0, 12);
+      if (sel.length) sect.push({ p: mesF.explicit ? 3 : 5, s: (mesF.explicit ? 'Asignaciones de ' + MESES[mesF.idx] : 'Próximas asignaciones') + ':\n- ' + sel.map(asigCtx).join('\n- ') });
+      var hoy = new Date().toISOString().slice(0, 10);
+      var upEvs = evs.filter(function (e) { return e && e.fechaFin && e.fechaFin >= hoy; });
+      if (upEvs.length) sect.push({ p: 5, s: 'Próximos eventos:\n- ' + upEvs.slice(0, 6).map(evCtx).join('\n- ') });
+    }
+    var terms = ctxTerms(removeCong(q0, cg));
+    if (terms.length) {
+      var nameToks = {};
+      spks.forEach(function (sp) { clean(sp.nombre).split(' ').forEach(function (t) { nameToks[t] = 1; }); });
+      var mesesC = MESES.map(function (m) { return clean(m); });
+      terms = terms.filter(function (t) { return !nameToks[t] && !/^(anciano|ancianos|siervo|siervos|ministerial|ministeriales|publicador|publicadores)$/.test(t) && mesesC.indexOf(t) < 0; });
+    }
+    if (terms.length) {
+      var hits = [];
+      gsDocs(null).forEach(function (d) {
+        if (hits.length >= 8) return;
+        var why = '';
+        (d.f || []).forEach(function (f) {
+          if (why || !f[1]) return;
+          for (var ti = 0; ti < terms.length; ti++) { if (fieldMatch(terms[ti], f[1])) { why = f[0] + ': ' + String(f[1]).slice(0, 90); break; } }
+        });
+        if (!why) return;
+        if (d.t === 'persona') hits.push(d.s.nombre + ' (' + d.s.congregacion + ') — ' + why);
+        else if (d.t === 'tema') hits.push('Tema #' + d.n + ' ' + (themeTitle(d.n) || '') + ' — ' + why);
+        else if (d.t === 'cong') hits.push('Congregación ' + d.c + ' — ' + why);
+        else if (d.t === 'discurso') hits.push(asigCtx(d.a) + ' — ' + why);
+        else if (d.t === 'evento' && d.e) hits.push(evCtx(d.e) + ' — ' + why);
+      });
+      if (hits.length) sect.push({ p: 4, s: 'Coincidencias con «' + terms.join(' ') + '»:\n- ' + hits.join('\n- ') });
+    }
+    if (sect.length <= 1) {
+      var all = speakers(), an = 0, sv = 0, pb = 0;
+      all.forEach(function (sp) { var r = sp.rol || ''; if (/ancian/i.test(r)) an++; else if (/siervo|ministerial/i.test(r)) sv++; else if (/publicador/i.test(r)) pb++; });
+      sect.push({ p: 6, s: 'Resumen: ' + all.length + ' discursantes (ancianos: ' + an + ', siervos ministeriales: ' + sv + ', publicadores: ' + pb + '), ' + congNames().length + ' congregaciones, ' + asigs.length + ' asignaciones.' });
+    }
+    sect.sort(function (a, b) { return a.p - b.p; });
+    var kept = sect.slice();
+    while (kept.length > 1 && kept.map(function (x) { return x.s; }).join('\n\n').length > 7000) kept.pop();
+    var out = kept.map(function (x) { return x.s; }).join('\n\n');
+    return out.length > 7000 ? out.slice(0, 7000) : out;
+  }
+  function aiDirectMessages(text, ctx) {
+    return [
+      { role: 'system', content: 'Eres el asistente de una app de discursos públicos. Tu única fuente es el CONTEXTO con datos reales de la app que va en el primer mensaje. Responde en español, breve y directo, con HTML simple (<b>, <br>, •, listas <ul><li>). No inventes jamás nombres, teléfonos, fechas, notas ni cifras: si la respuesta no está en el contexto, di exactamente «No encuentro eso en los datos de la app». No menciones que eres una IA ni hables de procesos; responde solo lo preguntado.' },
+      { role: 'user', content: 'CONTEXTO (datos reales de la app):\n' + ctx + '\n\nPREGUNTA DEL USUARIO: ' + text }
+    ];
+  }
+  function aiSan(t) {
+    var s2 = String(t == null ? '' : t);
+    s2 = s2.replace(/<\s*(script|style|iframe|object|embed|svg)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '');
+    s2 = s2.replace(/<[^>]*>/g, function (m) {
+      var x = m.replace(/\s*\/\s*$/, '>').replace(/\s+/g, '');
+      return /^<\/?(?:b|i|u|br|hr|strong|em|ul|ol|li|p|span)>$/i.test(x) ? m : '';
+    });
+    return s2.replace(/\son\w+\s*=\s*"[^"]*"/gi, '').replace(/\son\w+\s*=\s*'[^']*'/gi, '').trim();
+  }
+  async function aiDirect(text) {
+    var ctx = aiContext(text);
+    if (!ctx) return '';
+    var msgs = aiDirectMessages(text, ctx);
+    var body = { model: CLOUD_MODEL, messages: msgs, temperature: 0, max_tokens: 700, thinking: { type: 'disabled' } };
+    var res;
+    try { res = await aiPost(body); }
+    catch (e) {
+      if (e && (e.status === 400 || e.status === 422)) { delete body.thinking; res = await aiPost(body); }
+      else throw e;
+    }
+    var raw = res && res.choices && res.choices[0] && res.choices[0].message && res.choices[0].message.content;
+    var h = aiSan(raw);
+    if (!h) return '';
+    return '<span class="dsa-dim">Respuesta con IA (solo con tus datos):</span><br>' + h;
+  }
+
   async function aiRewrite(text) {
     var msgs = aiMessages(text);
     var req = { model: CLOUD_MODEL, messages: msgs, temperature: 0, max_tokens: 160, thinking: { type: 'disabled' } };
@@ -1617,21 +1749,29 @@
   function restore(sn) { last.raw = sn.raw; last.spk = sn.spk; last.cong = sn.cong; }
   async function aiAnswer(text, fallbackHtml) {
     if (!ai.on) return fallbackHtml;
-    var sn = snapshot();
-    try {
-      var rew = await aiRewrite(text);
-      if (!rew) return fallbackHtml;
-      var out = responder(rew);
-      if (isFallback(out) || weakHit) { restore(sn); return fallbackHtml; }
+    var sn = snapshot(), rew = null, out = '', s1err = null;
+    try { rew = await aiRewrite(text); if (rew) out = responder(rew); }
+    catch (e) { s1err = e; }
+    if (rew && !isFallback(out) && !weakHit)
       return '<span class="dsa-dim">Entendí con IA: «' + esc(rew) + '»</span><br>' + out;
-    } catch (e) {
-      restore(sn);
-      ai.err = String((e && e.message) || e);
+    restore(sn);
+    // Etapa 2: la consulta no encaja con el motor → la IA responde directamente con un paquete
+    // de contexto que SOLO incluye los datos relevantes a la pregunta (nunca el dataset completo).
+    var skip = s1err && [401, 402, 403, 429].indexOf(s1err.status) >= 0;
+    if (!skip) {
+      try {
+        var d = await aiDirect(text);
+        if (d) return d;
+      } catch (e2) { if (!s1err) s1err = e2; }
+    }
+    if (s1err) {
+      ai.err = String((s1err && s1err.message) || s1err);
       return fallbackHtml + '<br><span class="dsa-dim">La IA no está disponible ahora (' + esc(ai.err.slice(0, 80)) + ').</span>';
     }
+    return fallbackHtml;
   }
 
-  W.__dsAsistente = { buscar: buscarGlobal, responder: responder, elegir: elegir, saludo: saludo, weak: function () { return weakHit; }, ai: { state: ai, rewrite: aiRewrite, answer: aiAnswer, messages: aiMessages, query: aiQuery, parse: aiParse, schema: aiSchema, safe: aiSafe, isFallback: isFallback, snapshot: snapshot, restore: restore } };
+    W.__dsAsistente = { buscar: buscarGlobal, responder: responder, elegir: elegir, saludo: saludo, weak: function () { return weakHit; }, ai: { state: ai, rewrite: aiRewrite, answer: aiAnswer, messages: aiMessages, query: aiQuery, parse: aiParse, schema: aiSchema, safe: aiSafe, context: aiContext, direct: aiDirect, san: aiSan, isFallback: isFallback, snapshot: snapshot, restore: restore } };
   if (typeof document === 'undefined') return;
 
   /* ---------- interfaz ---------- */
@@ -1683,7 +1823,7 @@
       titleEl.textContent = ai.on ? 'Asistente IA' : 'Asistente';
     }
     function aiConsent() {
-      add('<b>Asistente con IA (MiMo V2.6 Flash en la nube)</b><br>La IA entiende tus preguntas con tus propias palabras y las traduce a consultas sobre tus datos. <b>Solo sale el texto de tu pregunta</b>: los datos de la app (teléfonos, notas, asignaciones) <b>nunca salen</b> del dispositivo. Necesitas una clave API <b>gratis</b> de <b>Token Harbor</b> (60 consultas/min): crea la cuenta en <a href="https://tokenharbor.ai" target="_blank" rel="noopener">tokenharbor.ai</a>, copia la clave y pégala aquí.<br><input id="dsa-key-in" type="password" placeholder="Pega tu clave API" autocomplete="off" style="width:100%;margin:8px 0;padding:8px;border:.5px solid var(--border-hi,#0000001a);border-radius:8px;background:var(--bg-2,#fff);color:var(--text-1,#111);font-size:13px"><button type="button" class="dsa-pick" data-act="ai-key">Guardar y activar</button> <button type="button" class="dsa-pick" data-act="ai-no">Ahora no</button>', 'dsa-b');
+      add('<b>Asistente con IA (MiMo V2.6 Flash en la nube)</b><br>La IA entiende tus preguntas con tus propias palabras y las traduce a consultas sobre tus datos. <b>Solo salen los datos relevantes a tu pregunta</b> (p. ej. la ficha de quien preguntas): nunca se envía el dataset completo ni datos ajenos a lo que preguntas. Necesitas una clave API <b>gratis</b> de <b>Token Harbor</b> (60 consultas/min): crea la cuenta en <a href="https://tokenharbor.ai" target="_blank" rel="noopener">tokenharbor.ai</a>, copia la clave y pégala aquí.<br><input id="dsa-key-in" type="password" placeholder="Pega tu clave API" autocomplete="off" style="width:100%;margin:8px 0;padding:8px;border:.5px solid var(--border-hi,#0000001a);border-radius:8px;background:var(--bg-2,#fff);color:var(--text-1,#111);font-size:13px"><button type="button" class="dsa-pick" data-act="ai-key">Guardar y activar</button> <button type="button" class="dsa-pick" data-act="ai-no">Ahora no</button>', 'dsa-b');
     }
     function aiPanel() {
       if (!aiSupported()) { add('Este navegador no soporta la IA en la nube. El asistente sigue funcionando sin ella.', 'dsa-b'); return; }
