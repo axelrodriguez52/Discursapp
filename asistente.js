@@ -157,8 +157,7 @@
     return digits.length >= 7 ? '<a href="tel:' + esc(digits) + '">' + esc(t) + '</a>' : esc(t);
   }
   function limitList(items, max) {
-    if (items.length <= max) return items.join('');
-    return items.slice(0, max).join('') + '<li class="dsa-more">y ' + (items.length - max) + ' más…</li>';
+    return items.join('');
   }
 
   /* ---------- detección de entidades ---------- */
@@ -335,7 +334,7 @@
   }
   function pickList(cands, q, head, ctx) {
     var id = pickSets.push({ c: cands, q: q, ctx: ctx || {} }) - 1; pending = id;
-    var items = cands.slice(0, 8).map(function (s, i) {
+    var items = cands.map(function (s, i) {
       var tel = s.telefono && s.telefono !== '—' ? ' · ' + esc(s.telefono) : '';
       return '<li><button type="button" class="dsa-pick" data-set="' + id + '" data-i="' + i + '">' + esc(s.nombre) + '</button> <span class="dsa-dim">· ' + esc(s.congregacion) + ' · ' + esc(s.rol || 'Anciano') + tel + '</span></li>';
     });
@@ -541,7 +540,7 @@
     var who = spks && spks.length ? ' · ' + esc(spks[0].nombre) : '';
     var head = (cong ? what + ' <b>' + esc(cong) + '</b>' + (assumed ? ' <span class="dsa-dim">(matriz)</span>' : '') : 'Discursos') + who + ' ' + per + ':';
     var out = head;
-    if (spec.kind === 'upcoming') list = list.slice(0, 8);
+    
     if (list.length) {
       out += ' <b>' + list.length + '</b><br>';
       out += list.length <= 3 ? list.map(asigCard).join('<hr class="dsa-hr">') : '<ul>' + limitList(list.map(asigLine), 20) + '</ul>';
@@ -721,7 +720,7 @@
     });
     var head = 'Más tiempo sin discursar' + (cong ? ' · ' + esc(cong) : '') + (role ? ' · ' + roleTxt(role) : '');
     if (!rows.length) return head + ': no hay discursantes.';
-    var items = rows.slice(0, 10).map(function (r) {
+    var items = rows.map(function (r) {
       return '<li><b>' + esc(r.s.nombre) + '</b> <span class="dsa-dim">(' + esc(r.s.congregacion) + ')</span> — ' + (r.days == null ? 'sin salidas registradas' : 'hace ' + r.days + ' días (' + esc(fmtDate(r.d)) + ')') + '</li>';
     });
     return head + ':<ul>' + items.join('') + '</ul><span class="dsa-dim">Solo cuenta las salidas registradas en la app.</span>';
@@ -737,7 +736,7 @@
     var rows = Object.keys(cnt).filter(function (k) { return okSp[k]; }).map(function (k) { return cnt[k]; }).sort(function (a, b) { return b.n - a.n || a.nombre.localeCompare(b.nombre, 'es'); });
     var head = 'Quiénes han discursado más veces' + (cong ? ' · ' + esc(cong) : '') + (role ? ' · ' + roleTxt(role) : '');
     if (!rows.length) return head + ': no hay discursos pasados registrados.';
-    return head + ':<ul>' + rows.slice(0, 10).map(function (r) { return '<li><b>' + esc(r.nombre) + '</b> <span class="dsa-dim">(' + esc(r.cong) + ')</span> — ' + r.n + (r.n === 1 ? ' discurso' : ' discursos') + '</li>'; }).join('') + '</ul>';
+    return head + ':<ul>' + rows.map(function (r) { return '<li><b>' + esc(r.nombre) + '</b> <span class="dsa-dim">(' + esc(r.cong) + ')</span> — ' + r.n + (r.n === 1 ? ' discurso' : ' discursos') + '</li>'; }).join('') + '</ul>';
   }
   function ansConteo(cong, role) {
     var sp = filtSp(cong, ''), el = sp.filter(function (s) { return clean(s.rol).indexOf('anciano') >= 0; }).length;
@@ -1119,7 +1118,7 @@
     var head = 'Recomendación para <b>' + esc(fmtLong(date)) + '</b>' + (assumed ? ' <span class="dsa-dim">(asumí el próximo sábado)</span>' : '') + (dest ? ' · destino: ' + esc(dest) : '') + (orig ? ' · de ' + esc(orig) : '') + (role ? ' · ' + (role === 'anciano' ? 'ancianos' : 'siervos ministeriales') : '') + '<br>';
     eventsOn(date).forEach(function (e) { head += '⚠ ' + evLine(e) + '<br>'; });
     if (!cands.length) return head + 'Nadie cumple las condiciones: ' + exEst + ' no figuran disponibles en ' + esc(MESES[mi]) + ' y ' + exCon + ' tienen conflicto.';
-    var items = cands.slice(0, 5).map(function (x, i) {
+    var items = cands.map(function (x, i) {
       var sp = x.s, sug = (sp.temas || []).filter(function (t) { return !used[String(t)]; }).slice(0, 3).map(function (t) {
         return '#' + esc(t) + (cantOf(sp, t) ? ' (♪' + esc(cantOf(sp, t)) + ')' : '') + (shortTitle(t) ? ' ' + esc(shortTitle(t)) : '');
       });
@@ -1166,7 +1165,7 @@
     });
     var load = {};
     list.forEach(function (a) { var k = a.nombre + ' (' + a.origen + ')'; load[k] = (load[k] || 0) + 1; });
-    var top = Object.keys(load).sort(function (a, b) { return load[b] - load[a]; }).slice(0, 3).filter(function (k) { return load[k] > 1; });
+    var top = Object.keys(load).sort(function (a, b) { return load[b] - load[a]; }).filter(function (k) { return load[k] > 1; });
     var out = head + (issues.length ? '<b>' + issues.length + '</b> alerta(s):<ul>' + limitList(issues, 25) + '</ul>' : '🟢 Sin conflictos detectados en la hoja, las salidas, las notas ni el calendario.<br>');
     if (top.length) out += 'Más salidas en el período: ' + top.map(function (k) { return esc(k) + ' ×' + load[k]; }).join('; ');
     return out;
@@ -1312,7 +1311,7 @@
     order.forEach(function (ty) {
       var g = list.filter(function (x) { return x.d.t === ty; });
       if (!g.length) return;
-      out += '<br><b>' + names[ty] + ' (' + g.length + ')</b><ul>' + limitList(g.slice(0, 40).map(function (x) { return gsLine(x.d, terms); }), 5) + '</ul>';
+      out += '<br><b>' + names[ty] + ' (' + g.length + ')</b><ul>' + limitList(g.map(function (x) { return gsLine(x.d, terms); }), 5) + '</ul>';
     });
     return out;
   }
@@ -1338,7 +1337,7 @@
         var pf = ps.c.filter(function (x) { return clean(x.congregacion) === clean(pc); });
         if (pf.length) {
           pending = null;
-          return pf.slice(0, 3).map(function (x) { return ficha(x, ps.q, ps.ctx); }).join('<hr class="dsa-hr">');
+          return pf.map(function (x) { return ficha(x, ps.q, ps.ctx); }).join('<hr class="dsa-hr">');
         }
       }
       pending = null;
@@ -1387,7 +1386,7 @@
     if (/\bcuant[oa]s\b|\btotal\b|\bresumen\b|estadistic/.test(q0) && !cong && noSpk) return ansStats();
 
     var spk = detectSpeakers(q);
-    if (spk.fuzzy) noteOut += '<span class="dsa-dim">Interpreté «' + esc(spk.slice(0, 3).map(function (x) { return x.nombre; }).join(' / ')) + '».</span><br>';
+    if (spk.fuzzy) noteOut += '<span class="dsa-dim">Interpreté «' + esc(spk.map(function (x) { return x.nombre; }).join(' / ')) + '».</span><br>';
     var visitIntent = /\bvendr|\bvien|\bvenir\b|\bvisit|\bllega|\brecib|\bsale\b|\bsalen\b|\bsaldr|\bsalidas?\b|\bira\b|\biran\b|quien(es)? (discurs|habl|presenta)|que discursos?|cuales discursos?/.test(q0);
     var avail = /\bpued(e|en)\b|podr|disponib|libre|ocupad|conflicto/.test(q0);
     var spec = date ? { kind: 'day', date: date } : range ? { kind: 'range', start: range.start, end: range.end, label: range.label } : mes.explicit ? { kind: 'month', idx: mes.idx, year: (q0.match(/\b(20\d{2})\b/) || [])[1] ? +q0.match(/\b(20\d{2})\b/)[1] : 0 } : { kind: 'upcoming' };
@@ -1407,7 +1406,7 @@
 
     if (spk.length) {
       if (spk.length === 1) return ficha(spk[0], q0, ctx);
-      if (cong) return 'Hay <b>' + spk.length + '</b> con ese nombre en ' + esc(cong) + ':<br>' + spk.slice(0, 3).map(function (x) { return ficha(x, q0, ctx); }).join('<hr class="dsa-hr">');
+      if (cong) return 'Hay <b>' + spk.length + '</b> con ese nombre en ' + esc(cong) + ':<br>' + spk.map(function (x) { return ficha(x, q0, ctx); }).join('<hr class="dsa-hr">');
       return pickList(spk, q0, 'Encontré <b>' + spk.length + '</b> personas con ese nombre:', ctx);
     }
     if (!cong && /encargad|coordinador/.test(q0) && matrizActual()) return ansCong(matrizActual(), q0);
@@ -1608,7 +1607,7 @@
     if (av.length) l.push('disponibilidad: ' + av.join(', '));
     if ((sp.temas || []).length) l.push('bosquejos: ' + sp.temas.join(', '));
     var ck = Object.keys(sp.canticos || {});
-    if (ck.length) l.push('cánticos: ' + ck.slice(0, 8).map(function (n) { return n + '=' + sp.canticos[n]; }).join(', '));
+    if (ck.length) l.push('cánticos: ' + ck.map(function (n) { return n + '=' + sp.canticos[n]; }).join(', '));
     var rt = (W.speakerRatings || {})[sp.nombre + '|' + sp.congregacion];
     if (rt) l.push('calificación: ' + rt);
     return l.join(' · ');
@@ -1632,18 +1631,18 @@
     sect.push({ p: 1, s: 'Congregación matriz: ' + (matrizActual() || '(sin definir)') + (cg ? '\nCongregación consultada: ' + cg : '') });
     var ids = {};
     if (spks.length) {
-      spks.slice(0, 6).forEach(function (sp) {
+      spks.forEach(function (sp) {
         ids[norm(sp.nombre) + '|' + norm(sp.congregacion)] = 1;
         sect.push({ p: 2, s: 'Persona: ' + fichaCtx(sp) });
       });
-      var mias = asigs.filter(function (a) { return ids[norm(a.nombre) + '|' + norm(a.origen)] || ids[norm(a.nombre) + '|' + norm(a.destino)]; }).slice(0, 12);
+      var mias = asigs.filter(function (a) { return ids[norm(a.nombre) + '|' + norm(a.origen)] || ids[norm(a.nombre) + '|' + norm(a.destino)]; });
       if (mias.length) sect.push({ p: 3, s: 'Asignaciones de estas personas:\n- ' + mias.map(asigCtx).join('\n- ') });
     } else {
       if (cg) {
         var kc = contactOf(cg);
         if (kc) sect.push({ p: 2, s: 'Contacto de ' + cg + ': encargado ' + (kc.encargado || '—') + (kc.telefono ? ' · tel ' + kc.telefono : '') + (kc.horario ? ' · horario ' + kc.horario : '') });
         var rc = speakers().filter(function (sp) { return clean(sp.congregacion) === clean(cg); });
-        if (rc.length) sect.push({ p: 3, s: 'Discursantes de ' + cg + ' (' + rc.length + '):\n- ' + rc.slice(0, 40).map(function (sp) {
+        if (rc.length) sect.push({ p: 3, s: 'Discursantes de ' + cg + ' (' + rc.length + '):\n- ' + rc.map(function (sp) {
           var l = sp.nombre + ' | ' + (sp.rol || '—');
           if (sp.telefono && sp.telefono !== '—') l += ' | tel ' + sp.telefono;
           if (hasNotes(sp)) l += ' | notas: ' + String(sp.notas || '').trim();
@@ -1654,11 +1653,11 @@
       if (mesF.explicit) sel = asigs.filter(function (a) { return a._date instanceof Date && a._date.getMonth() === mesF.idx; });
       if (!sel.length) { var hoyD = new Date(); hoyD.setHours(0, 0, 0, 0); sel = asigs.filter(function (a) { return a._date instanceof Date && a._date >= hoyD; }); }
       if (!sel.length) sel = asigs;
-      sel = sel.slice(0, 12);
+      
       if (sel.length) sect.push({ p: mesF.explicit ? 3 : 5, s: (mesF.explicit ? 'Asignaciones de ' + MESES[mesF.idx] : 'Próximas asignaciones') + ':\n- ' + sel.map(asigCtx).join('\n- ') });
       var hoy = new Date().toISOString().slice(0, 10);
       var upEvs = evs.filter(function (e) { return e && e.fechaFin && e.fechaFin >= hoy; });
-      if (upEvs.length) sect.push({ p: 5, s: 'Próximos eventos:\n- ' + upEvs.slice(0, 6).map(evCtx).join('\n- ') });
+      if (upEvs.length) sect.push({ p: 5, s: 'Próximos eventos:\n- ' + upEvs.map(evCtx).join('\n- ') });
     }
     var terms = ctxTerms(removeCong(q0, cg));
     if (terms.length) {
@@ -1670,7 +1669,7 @@
     if (terms.length) {
       var hits = [];
       gsDocs(null).forEach(function (d) {
-        if (hits.length >= 8) return;
+        
         var why = '';
         (d.f || []).forEach(function (f) {
           if (why || !f[1]) return;
@@ -1692,13 +1691,15 @@
     }
     sect.sort(function (a, b) { return a.p - b.p; });
     var kept = sect.slice();
-    while (kept.length > 1 && kept.map(function (x) { return x.s; }).join('\n\n').length > 7000) kept.pop();
+    while (kept.length > 1 && kept.map(function (x) { return x.s; }).join('\n\n').length > 40000) kept.pop();
     var out = kept.map(function (x) { return x.s; }).join('\n\n');
-    return out.length > 7000 ? out.slice(0, 7000) : out;
+    if (out.length <= 40000) return out;
+    var cut = out.lastIndexOf('\n', 40000);
+    return out.slice(0, cut > 0 ? cut : 40000);
   }
   function aiDirectMessages(text, ctx) {
     return [
-      { role: 'system', content: 'Eres el asistente de una app de discursos públicos. Tu única fuente es el CONTEXTO con datos reales de la app que va en el primer mensaje. Responde en español, breve y directo, con HTML simple (<b>, <br>, •, listas <ul><li>). No inventes jamás nombres, teléfonos, fechas, notas ni cifras: si la respuesta no está en el contexto, di exactamente «No encuentro eso en los datos de la app». No menciones que eres una IA ni hables de procesos; responde solo lo preguntado.' },
+      { role: 'system', content: 'Eres el asistente de una app de discursos públicos. Tu única fuente es el CONTEXTO con datos reales de la app que va en el primer mensaje. Responde en español, breve y directo, con HTML simple (<b>, <br>, •, listas <ul><li>). No inventes jamás nombres, teléfonos, fechas, notas ni cifras: si la respuesta no está en el contexto, di exactamente «No encuentro eso en los datos de la app». No menciones que eres una IA ni hables de procesos; responde solo lo preguntado. Nunca abrevies ni resumas listados de nombres: enumera todas las personas que aparezcan en el contexto, aunque sean muchas; no uses «y otros», «y N más» ni puntos suspensivos.' },
       { role: 'user', content: 'CONTEXTO (datos reales de la app):\n' + ctx + '\n\nPREGUNTA DEL USUARIO: ' + text }
     ];
   }
@@ -1715,7 +1716,7 @@
     var ctx = aiContext(text);
     if (!ctx) return '';
     var msgs = aiDirectMessages(text, ctx);
-    var body = { model: CLOUD_MODEL, messages: msgs, temperature: 0, max_tokens: 700, thinking: { type: 'disabled' } };
+    var body = { model: CLOUD_MODEL, messages: msgs, temperature: 0, max_tokens: 3000, thinking: { type: 'disabled' } };
     var res;
     try { res = await aiPost(body); }
     catch (e) {
