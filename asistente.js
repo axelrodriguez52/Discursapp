@@ -22,7 +22,7 @@
    'telefono numero celular whatsapp contacto encargado coordinador horario hora tiene tienen dime dame muestrame mostrar ver lista listar listado informacion info datos sobre mi me se lo le ' +
    'disponible disponibles libre libres asignado asignados asignacion asignaciones discurso discursos discursante discursantes orador oradores tema temas bosquejo bosquejos congregacion congregaciones ' +
    'anciano ancianos siervo siervos ministerial ministeriales hoy ahora semana pasado pasados ultimo ultimos proxima agenda calendario salida salidas visita visitas va vienen viene habla hablan ' +
-   'todos todas todo toda puede pueden puedo hacer cuanto total resumen nota notas anotacion anotaciones observacion observaciones adicional adicionales verificar revisar ficha cantico canticos cancion canciones vendra vendran venir visitara visitan visitaran llega llegara ira iran sale salen saldra salida salidas donde nos recibe recibira recibimos semana fin').split(' ').forEach(function (w) { STOP[w] = 1; });
+   'todos todas todo toda puede pueden puedo hacer cuanto total resumen nota notas anotacion anotaciones observacion observaciones adicional adicionales verificar revisar ficha cantico canticos cancion canciones vendra vendran venir visitara visitan visitaran llega llegara ira iran sale salen saldra salida salidas donde nos recibe recibira recibimos semana semanas fin dia dias meses ano anos dentro ayer redacta redactame mensaje whatsapp recordatorio plantilla compara comparar sustituto reemplazo').split(' ').forEach(function (w) { STOP[w] = 1; });
 
   var DIAS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
   MESES.forEach(function (m) { STOP[clean(m)] = 1; }); DIAS.forEach(function (d) { STOP[d] = 1; STOP[d + 's'] = 1; });
@@ -55,10 +55,13 @@
     if (/\bhoy\b/.test(p)) return today;
     if (/\bpasado manana\b/.test(p)) { var t3 = new Date(today); t3.setDate(t3.getDate() + 2); return t3; }
     if (/\bmanana\b/.test(p)) { var t = new Date(today); t.setDate(t.getDate() + 1); return t; }
+    m = p.match(/\b(?:en|dentro de)\s+(\d{1,3})\s+dias?\b/);
+    if (m) { var t4 = new Date(today); t4.setDate(t4.getDate() + (+m[1])); return t4; }
     for (var k = 0; k < 7; k++) {
       if (new RegExp('\\b' + DIAS[k] + '\\b').test(p)) {
         var t2 = new Date(today), diff = (k - t2.getDay() + 7) % 7;
-        if (/\bproxim[oa]\b/.test(p) && diff === 0) diff = 7;
+        if (/\b(?:proxim[oa]|que viene|siguiente|otro)\b/.test(p) && diff === 0) diff = 7;
+        else if (/\bel otro\b/.test(p) && diff > 0) diff += 7;
         t2.setDate(t2.getDate() + diff); return t2;
       }
     }
@@ -182,9 +185,56 @@
     if (b.reason) parts.push('motivo: ' + b.reason);
     return parts.join(' · ');
   }
+  var RATING_SCORE = { 'A+': 100, 'A': 92, 'A-': 85, 'B+': 78, 'B': 70, 'B-': 60, 'C+': 50, 'C': 40, 'C-': 30, 'NR': -100, 'ND': -100 };
+  function ratingScore(v) {
+    v = String(v || 'B').trim().toUpperCase();
+    return Object.prototype.hasOwnProperty.call(RATING_SCORE, v) ? RATING_SCORE[v] : 70;
+  }
+  function isBlockedInMonth(n, mi) {
+    var k = String(n), b = (W.blockedThemes || {})[k];
+    if (!b) return false;
+    if (typeof W.isThemeBlockedForMonth === 'function' && mi >= 0 && mi < 12) {
+      try { return !!W.isThemeBlockedForMonth(k, MESES[mi]); } catch (e) {}
+    }
+    if (typeof b === 'string') return true;
+    if (b.fromMonth === 'TODOS') return true;
+    if (!b.fromMonth) return true;
+    var bi = monthIdx(b.fromMonth);
+    if (mi < 0 || mi > 11 || bi < 0) return true;
+    return mi >= bi;
+  }
   function themeHolders(n) {
     var k = String(n);
     return speakers().filter(function (s) { return (s.temas || []).map(String).indexOf(k) >= 0; }).length;
+  }
+  function absencesOf(sp) {
+    if (!sp) return [];
+    var nm = clean(sp.nombre), cg = clean(sp.congregacion);
+    return absList().filter(function (a) { return clean(a.nombre) === nm && (!a.origen || clean(a.origen) === cg); });
+  }
+  function waDigits(tel) {
+    var d = String(tel || '').replace(/\D/g, '');
+    if (d.length === 10 && /^(809|829|849)/.test(d)) d = '1' + d;
+    return d.length >= 10 ? d : '';
+  }
+  function fillReminder(a, sp, destContact) {
+    var tpl = reminderTemplate();
+    if (!tpl || !a) return '';
+    var dest = a.destino || '', mat = matrizActual();
+    var c = destContact || contactOf(dest) || contactOf(mat) || {};
+    var tema = a.temaNum ? '#' + a.temaNum + (themeTitle(a.temaNum) ? ' - ' + themeTitle(a.temaNum) : '') : 'por confirmar';
+    var cn = cantOf(sp, a.temaNum);
+    if (cn) tema += ' (Cántico ' + cn + ')';
+    var fecha = a._date ? fmtLong(a._date) : (a.fecha || 'por confirmar');
+    var hora = (a.hora && a.hora !== '—') ? a.hora : (c.horario || 'por confirmar');
+    var enc = encargadoDe(mat) || encargadoDe(dest) || (c.encargado || '');
+    return tpl
+      .replace(/\{hermano\}|\{nombre\}/gi, a.nombre || (sp ? sp.nombre : ''))
+      .replace(/\{tema\}/gi, tema)
+      .replace(/\{fecha\}/gi, fecha)
+      .replace(/\{hora\}/gi, hora)
+      .replace(/\{congregacion\}/gi, dest || mat || '')
+      .replace(/\{encargado\}/gi, enc || '');
   }
   function sustTxt(v) {
     var p = String(v || '').split('|');
@@ -229,6 +279,8 @@
     if (/\bproximo mes\b|\bmes que viene\b|\bsiguiente mes\b/.test(q)) return { idx: (m + 1) % 12, explicit: true };
     if (/\bmes pasado\b|\bmes anterior\b/.test(q)) return { idx: (m + 11) % 12, explicit: true };
     if (/\beste mes\b|\bmes actual\b/.test(q)) return { idx: m, explicit: true };
+    var rel = q.match(/\b(?:en|dentro de)\s+(\d{1,2})\s+mes(?:es)?\b/);
+    if (rel) return { idx: (m + (+rel[1])) % 12, explicit: true };
     for (var i = 0; i < 12; i++) if (new RegExp('\\b' + clean(MESES[i]) + '\\b').test(q)) return { idx: i, explicit: true };
     return { idx: m, explicit: false };
   }
@@ -384,15 +436,17 @@
   function ansAsignaciones(q, mes, cong, spk) {
     var today = new Date(); today.setHours(0, 0, 0, 0);
     var past = /\bhistorial\b|\bpasad|\bultim|\banterior/.test(q);
+    var ym = String(q || '').match(/\b(20\d{2})\b/), targetYear = ym ? +ym[1] : 0;
     var list = assignments().filter(function (a) {
       if (!a._date) return false;
       if (cong && clean(a.destino) !== clean(cong) && clean(a.origen) !== clean(cong)) return false;
       if (spk && clean(a.nombre) !== clean(spk.nombre)) return false;
-      if (mes.explicit) return a._date.getMonth() === mes.idx;
+      if (mes.explicit) return a._date.getMonth() === mes.idx && (!targetYear || a._date.getFullYear() === targetYear);
+      if (targetYear) return a._date.getFullYear() === targetYear;
       return past ? a._date < today : a._date >= today;
     });
     list.sort(function (a, b) { return past ? b._date - a._date : a._date - b._date; });
-    var head = (past ? 'Discursos pasados' : 'Discursos') + (mes.explicit ? ' de <b>' + esc(MESES[mes.idx]) + '</b>' : (past ? '' : ' próximos')) + (cong ? ' · ' + esc(cong) : '') + (spk ? ' · ' + esc(spk.nombre) : '');
+    var head = (past ? 'Discursos pasados' : 'Discursos') + (mes.explicit ? ' de <b>' + esc(MESES[mes.idx]) + (targetYear ? ' ' + targetYear : '') + '</b>' : targetYear ? ' de <b>' + targetYear + '</b>' : (past ? '' : ' próximos')) + (cong ? ' · ' + esc(cong) : '') + (spk ? ' · ' + esc(spk.nombre) : '');
     if (!list.length) return head + ': no hay registros.';
     return head + ': <b>' + list.length + '</b><ul>' + limitList(list.map(asigLine), 15) + '</ul>';
   }
@@ -1174,6 +1228,7 @@
   function reminderTemplate() {
     try { if (typeof W.cargarPlantillaRecordatorio === 'function') { var t = W.cargarPlantillaRecordatorio(); if (t) return String(t); } } catch (e) {}
     try { var l = W.localStorage.getItem(W.REC_PLANTILLA_KEY || 'discursapp_recordatorio_plantilla'); if (l) return String(l); } catch (e2) {}
+    if (typeof W.recPlantillaDesdeIDB === 'string' && W.recPlantillaDesdeIDB.trim()) return W.recPlantillaDesdeIDB;
     return typeof W.REC_PLANTILLA_DEFAULT === 'string' ? W.REC_PLANTILLA_DEFAULT : '';
   }
   function ansRecordatorio() {
@@ -1289,8 +1344,10 @@
       .replace(/\b\d{1,2}\s*[\/\-.]\s*\d{1,2}(?:\s*[\/\-.]\s*\d{2,4})?/g, ' ')
       .replace(new RegExp('\\b(?:en|de|para|durante)\\s+(?:' + MES_ALT + ')\\b', 'g'), ' ')
       .replace(new RegExp('\\b(?:' + MES_ALT + ')\\b', 'g'), ' ')
-      .replace(/\b(?:este|proximo|proxima|el|la)?\s*(?:mes pasado|mes que viene|mes actual|este mes|proximo mes|esta semana|proxima semana|semana que viene|fin de semana|hoy|manana)\b/g, ' ')
-      .replace(new RegExp('\\b(?:este|proximo|el)?\\s*' + D + '\\b', 'g'), ' ')
+      .replace(/\b(?:en|dentro de)\s+\d{1,3}\s+(?:dias?|mes(?:es)?)\b/g, ' ')
+      .replace(/\b(?:este|proximo|proxima|el|la)?\s*(?:mes pasado|mes que viene|mes actual|este mes|proximo mes|esta semana|proxima semana|semana que viene|fin de semana|pasado manana|hoy|manana)\b/g, ' ')
+      .replace(new RegExp('\\b(?:este|proximo|el otro|el)?\\s*' + D + '(?:\\s+que viene)?\\b', 'g'), ' ')
+      .replace(/\b20\d{2}\b/g, ' ')
       .replace(/\s+/g, ' ').trim();
   }
   var INTENT_W = /quien|pued|disponib|viene|vendr|visit|sale|salida|discurs|asign|libre|cantic|tema|bosquejo|telefon|nota|pdf|ficha|recomien|sugier|revis|resumen|conflict|problema|verific|cuant|total|busca|encuentra|localiza|menciona|sobre|trata|habla/;
@@ -1304,7 +1361,7 @@
     var cg = detectCong(q0), spk = detectSpeakers(removeCong(q0, cg)), dt = detectDate(p) || detectRange(p), mm = detectMonth(q0).explicit;
     var startsY = /^y\b/.test(q0);
     var pron = /\b(su|sus|ella|ese|esa|esos|esas|esta persona|ese discursante|esa persona)\b/.test(q0) && !/\bquien|\btodos\b|\bancianos?\b|\bsiervos?\b/.test(q0);
-    var personIntent = /telefon|numero|celular|correo|email|nota|anotacion|disponib|libre|tema|bosquejo|cantic|cancion|discurs|asign|proxim|ficha|informacion|datos/.test(q0);
+    var personIntent = /telefon|numero|celular|correo|email|nota|anotacion|disponib|libre|tema|bosquejo|cantic|cancion|discurs|asign|proxim|ficha|informacion|datos|recordatorio/.test(q0);
     if (last.spk && !spk.length && !cg && (pron || startsY) && personIntent) return p.replace(/^y\s+/, '') + ' de ' + last.spk.nombre + ' de ' + last.spk.congregacion;
     if ((dt || mm) && !cg && !spk.length && !INTENT_W.test(q0) && toks.length <= 6) return (stripDate(plainQ(last.raw)) + ' ' + p.replace(/^y\s+/, '')).trim();
     if (startsY && cg && !spk.length && !dt && !mm && !INTENT_W.test(q0)) {
@@ -1335,11 +1392,13 @@
     var dest = '', orig = '';
     if (cong && dir === 'orig') orig = cong; else if (cong) dest = cong;
     if (!dest) dest = matrizActual();
-    var mi = date.getMonth(), all = assignments().filter(function (a) { return a._date; }), cands = [], exEst = 0, exCon = 0;
+    var mi = date.getMonth(), all = assignments().filter(function (a) { return a._date; }), cands = [], exEst = 0, exCon = 0, exRat = 0;
     speakers().forEach(function (sp) {
       if (orig && clean(sp.congregacion) !== clean(orig)) return;
       if (role && !rolMatch(sp.rol, role)) return;
       if (dest && clean(sp.congregacion) === clean(dest)) return;
+      var rval = ratingVal(sp.nombre, sp.congregacion), rsc = ratingScore(rval);
+      if (rsc < 0) { exRat++; return; }
       if (estadoMes(sp, mi) !== 'disponible') { exEst++; return; }
       var c = checkDate(sp, date, true);
       if (c.hard.length) { exCon++; return; }
@@ -1348,28 +1407,32 @@
       var r90 = before.filter(function (a) { return (date - a._date) / 864e5 <= 90; }).length;
       var vis = dest ? before.filter(function (a) { return clean(a.destino) === clean(dest); }) : [];
       var dv = vis.length ? Math.round((date - vis[0]._date) / 864e5) : null;
-      var score = 100 + (days == null ? 50 : Math.min(60, days / 3.5)) - r90 * 8 - c.soft.length * 25 + (dest ? (dv == null || dv > 180 ? 15 : (dv < 60 ? -20 : 0)) : 0);
-      cands.push({ s: sp, c: c, days: days, r90: r90, dv: dv, score: score });
+      var abs = absencesOf(sp).length;
+      var rBonus = (rsc - 70) * 0.45;
+      var score = 100 + (days == null ? 50 : Math.min(60, days / 3.5)) + rBonus - r90 * 8 - c.soft.length * 25 - Math.min(12, abs * 3) + (dest ? (dv == null || dv > 180 ? 15 : (dv < 60 ? -20 : 0)) : 0);
+      cands.push({ s: sp, c: c, days: days, r90: r90, dv: dv, abs: abs, rval: rval, score: score });
     });
     cands.sort(function (a, b) { return b.score - a.score; });
     var used = {};
     if (dest) all.forEach(function (a) { var d = (date - a._date) / 864e5; if (clean(a.destino) === clean(dest) && d >= 0 && d <= 365 && a.temaNum) used[String(a.temaNum)] = 1; });
-    var head = 'Recomendación para <b>' + esc(fmtLong(date)) + '</b>' + (assumed ? ' <span class="dsa-dim">(asumí el próximo sábado)</span>' : '') + (dest ? ' · destino: ' + esc(dest) : '') + (orig ? ' · de ' + esc(orig) : '') + (role ? ' · ' + (role === 'anciano' ? 'ancianos' : 'siervos ministeriales') : '') + '<br>';
+    var head = 'Recomendación para <b>' + esc(fmtLong(date)) + '</b>' + (assumed ? ' <span class="dsa-dim">(asumí el próximo sábado)</span>' : '') + (dest ? ' · destino: ' + esc(dest) : '') + (orig ? ' · de ' + esc(orig) : '') + (role ? ' · ' + roleLabel(role) : '') + '<br>';
     eventsOn(date).forEach(function (e) { head += '⚠ ' + evLine(e) + '<br>'; });
-    if (!cands.length) return head + 'Nadie cumple las condiciones: ' + exEst + ' no figuran disponibles en ' + esc(MESES[mi]) + ' y ' + exCon + ' tienen conflicto.';
+    if (!cands.length) return head + 'Nadie cumple las condiciones: ' + exEst + ' no figuran disponibles en ' + esc(MESES[mi]) + ', ' + exCon + ' tienen conflicto' + (exRat ? ', ' + exRat + ' marcados NR/ND' : '') + '.';
     var items = cands.map(function (x, i) {
-      var sp = x.s, sug = (sp.temas || []).filter(function (t) { return !used[String(t)]; }).slice(0, 3).map(function (t) {
+      var sp = x.s, sug = (sp.temas || []).filter(function (t) { return !used[String(t)] && !isBlockedInMonth(t, mi); }).slice(0, 3).map(function (t) {
         return '#' + esc(t) + (cantOf(sp, t) ? ' (♪' + esc(cantOf(sp, t)) + ')' : '') + (shortTitle(t) ? ' ' + esc(shortTitle(t)) : '');
       });
       var why = [x.days == null ? 'sin salidas registradas' : 'última salida hace ' + x.days + ' días'];
+      if (x.rval !== 'B') why.push('calif. ' + x.rval);
       if (x.r90) why.push(x.r90 + ' salida(s) en 90 días');
+      if (x.abs) why.push(x.abs + ' ausencia(s) previa(s)');
       if (dest) why.push(x.dv == null ? 'sin visitas registradas a ' + esc(dest) : 'última visita a ' + esc(dest) + ' hace ' + x.dv + ' días');
       var tel = telLink(sp.telefono);
-      return '<li><b>' + (i + 1) + '. ' + esc(sp.nombre) + '</b> <span class="dsa-dim">· ' + esc(sp.congregacion) + ' · ' + esc(sp.rol || 'Anciano') + '</span>' + (tel ? ' · ' + tel : '') + '<br>' +
+      return '<li><b>' + (i + 1) + '. ' + esc(sp.nombre) + '</b> <span class="dsa-dim">· ' + esc(sp.congregacion) + ' · ' + esc(sp.rol || 'Anciano') + ' · ' + esc(x.rval) + '</span>' + (tel ? ' · ' + tel : '') + '<br>' +
         (x.c.soft.length ? '🟡 ' + x.c.soft.join('; ') + '<br>' : '🟢 Sin conflictos<br>') + esc(why.join(' · ')) +
-        '<br>Bosquejos sugeridos: ' + (sug.length ? sug.join('; ') : 'ninguno nuevo para ' + esc(dest || 'ese destino')) + '</li>';
+        '<br>Bosquejos sugeridos: ' + (sug.length ? sug.join('; ') : 'ninguno nuevo/desbloqueado para ' + esc(dest || 'ese destino')) + '</li>';
     });
-    return head + '<ul>' + items.join('') + '</ul><span class="dsa-dim">Criterio: disponible en la hoja y sin conflictos; prioriza más tiempo sin discursar, pocas salidas recientes y bosquejos no usados en el destino en el último año. Descartados: ' + exEst + ' no disponibles, ' + exCon + ' con conflicto.</span>';
+    return head + '<ul>' + items.join('') + '</ul><span class="dsa-dim">Criterio: disponible en la hoja, sin conflictos y sin calificación NR/ND; prioriza tiempo sin discursar, calificación, pocas salidas recientes y bosquejos no bloqueados ni usados en el destino en el último año. Descartados: ' + exEst + ' no disponibles, ' + exCon + ' con conflicto' + (exRat ? ', ' + exRat + ' NR/ND' : '') + '.</span>';
   }
 
   /* ---------- revisión de conflictos ---------- */
@@ -1395,12 +1458,17 @@
       if (sp) {
         var est = estadoMes(sp, a._date.getMonth());
         if (est && est !== 'disponible' && est !== 'asignado') add(a, '🔴 La hoja lo marca «' + esc(est) + '» en ' + esc(MESES[a._date.getMonth()]));
+        var rval = ratingVal(sp.nombre, sp.congregacion);
+        if (ratingScore(rval) < 0) add(a, '🟡 Calificación: ' + esc(ratingLabel(rval)));
         scanNotes(sp.notas, a._date).strong.forEach(function (t) { add(a, '🔴 Nota: «' + esc(t) + '»'); });
       }
       eventsOn(a._date).filter(function (e) { return e.bloquea; }).forEach(function (e) { add(a, '🔴 ' + evLine(e)); });
-      if (a.temaNum) all.forEach(function (b) {
-        if (b !== a && clean(b.destino) === clean(a.destino) && String(b.temaNum) === String(a.temaNum) && Math.abs(b._date - a._date) / 864e5 <= 365 && b._date < a._date) add(a, '🟡 El tema ' + esc(a.temaNum) + ' ya se presentó en ' + esc(a.destino) + ' el ' + esc(fmtDate(b._date)));
-      }); else add(a, '🟡 Sin tema indicado');
+      if (a.temaNum) {
+        if (isBlockedInMonth(a.temaNum, a._date.getMonth())) add(a, '🔴 El tema #' + esc(a.temaNum) + ' está bloqueado en ' + esc(MESES[a._date.getMonth()]) + ' (' + esc(blockInfo(a.temaNum)) + ')');
+        all.forEach(function (b) {
+          if (b !== a && clean(b.destino) === clean(a.destino) && String(b.temaNum) === String(a.temaNum) && Math.abs(b._date - a._date) / 864e5 <= 365 && b._date < a._date) add(a, '🟡 El tema ' + esc(a.temaNum) + ' ya se presentó en ' + esc(a.destino) + ' el ' + esc(fmtDate(b._date)));
+        });
+      } else add(a, '🟡 Sin tema indicado');
     });
     var load = {};
     list.forEach(function (a) { var k = a.nombre + ' (' + a.origen + ')'; load[k] = (load[k] || 0) + 1; });
@@ -1429,7 +1497,8 @@
       if (c && c.hard.length) { excl++; return; }
       rows.push({ s: sp, hits: hits, c: c });
     });
-    var head = 'Disponibles ' + (date ? 'el <b>' + esc(fmtLong(date)) + '</b>' : 'en <b>' + esc(MESES[mi]) + '</b>') + (tema ? ' con el bosquejo <b>' + esc(tema) + '</b>' : '') + (songs ? (tema ? ' y ' : ' con ') + (songs.length > 1 ? 'los cánticos ' : 'el cántico ') + '<b>' + esc(songs.join(', ')) + '</b>' : '') + (cong ? ' · ' + esc(cong) : '') + (role ? ' · ' + (role === 'anciano' ? 'ancianos' : 'siervos ministeriales') : '');
+    var head = 'Disponibles ' + (date ? 'el <b>' + esc(fmtLong(date)) + '</b>' : 'en <b>' + esc(MESES[mi]) + '</b>') + (tema ? ' con el bosquejo <b>' + esc(tema) + '</b>' : '') + (songs ? (tema ? ' y ' : ' con ') + (songs.length > 1 ? 'los cánticos ' : 'el cántico ') + '<b>' + esc(songs.join(', ')) + '</b>' : '') + (cong ? ' · ' + esc(cong) : '') + (role ? ' · ' + roleLabel(role) : '');
+    if (tema && isBlockedInMonth(tema, mi)) head += '<br>🔒 <span class="dsa-dim">Aviso: el bosquejo #' + esc(tema) + ' está ' + esc(blockInfo(tema)) + '.</span>';
     if (!rows.length) return head + ': nadie' + (excl ? ' (' + excl + ' descartados por conflicto)' : '') + '.';
     var by = {};
     rows.forEach(function (r) { (by[r.s.congregacion] = by[r.s.congregacion] || []).push(r); });
@@ -1437,7 +1506,7 @@
     Object.keys(by).sort(function (a, b) { return a.localeCompare(b, 'es'); }).forEach(function (cn) {
       items.push('<li class="dsa-grp">' + esc(cn) + ' (' + by[cn].length + ')</li>');
       by[cn].sort(function (a, b) { return a.s.nombre.localeCompare(b.s.nombre, 'es'); }).forEach(function (r) {
-        items.push('<li><b>' + esc(r.s.nombre) + '</b>' + (r.c && r.c.soft.length ? ' 🟡' : '') + (hasNotes(r.s) ? ' 📝' : '') + '<br>' + r.hits.map(function (t) { return '#' + esc(t) + (shortTitle(t) ? ' ' + esc(shortTitle(t)) : '') + (cantOf(r.s, t) ? ' <span class="dsa-dim">(♪' + esc(cantOf(r.s, t)) + ')</span>' : ''); }).join('<br>') + '</li>');
+        items.push('<li><b>' + esc(r.s.nombre) + '</b>' + (r.c && r.c.soft.length ? ' 🟡' : '') + (hasNotes(r.s) ? ' 📝' : '') + '<br>' + r.hits.map(function (t) { return '#' + esc(t) + (isBlockedInMonth(t, mi) ? ' 🔒' : '') + (shortTitle(t) ? ' ' + esc(shortTitle(t)) : '') + (cantOf(r.s, t) ? ' <span class="dsa-dim">(♪' + esc(cantOf(r.s, t)) + ')</span>' : ''); }).join('<br>') + '</li>');
       });
     });
     return head + ': <b>' + rows.length + '</b><ul>' + limitList(items, 60) + '</ul>' + (excl ? '<span class="dsa-dim">' + excl + ' descartado(s) por conflicto en esa fecha.</span>' : '');
@@ -1699,10 +1768,15 @@
     return noteOut + out;
   }
 
-  /* ---------- IA en la nube (Google Gemini, gratis): entiende las preguntas; las respuestas salen de tus datos locales ---------- */
-  var ai = { on: false, pref: 'ask', key: '', model: '', err: '', onIdle: null };
+  /* ---------- IA en la nube (Google Gemini, gratis): planifica con herramientas locales y sintetiza SOLO con tus datos ---------- */
+  var ai = { on: false, pref: 'ask', key: '', model: '', models: [], err: '', onIdle: null };
   var CLOUD_BASE = 'https://generativelanguage.googleapis.com/v1beta';
-  var CLOUD_MODELS = ['gemini-3.1-flash-lite', 'gemini-3-flash-preview', 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+  var CLOUD_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3-flash-preview', 'gemini-3.1-flash-lite', 'gemini-2.5-pro'];
+  var AI_TIMEOUT_MS = 25000;
+  var AI_HISTORY_MAX = 6;
+  var chatHistory = [];
+  var convEpoch = 0;
+
   try {
     var LS = W.localStorage;
     if (LS) {
@@ -1717,10 +1791,62 @@
   ai.on = !!ai.key && ai.pref !== 'off';
   function aiSave() { ai.pref = ai.on ? 'on' : 'off'; try { W.localStorage.setItem('dsa_ai', ai.on ? '1' : '0'); } catch (e) {} }
   function aiKeySave(k) { ai.key = k; try { W.localStorage.setItem('dsa_gemini_key', k); } catch (e) {} }
-  function aiKeyDel() { ai.key = ''; ai.model = CLOUD_MODELS[0]; try { W.localStorage.removeItem('dsa_gemini_key'); W.localStorage.removeItem('dsa_ai_model'); } catch (e) {} }
+  function aiKeyDel() { ai.key = ''; ai.model = CLOUD_MODELS[0]; ai.models = []; try { W.localStorage.removeItem('dsa_gemini_key'); W.localStorage.removeItem('dsa_ai_model'); } catch (e) {} }
   function aiModelSave(m) { ai.model = m; try { W.localStorage.setItem('dsa_ai_model', m); } catch (e) {} }
   function aiSupported() { return typeof fetch === 'function'; }
   function isFallback(html) { return String(html).indexOf('No encontré eso en los datos') >= 0; }
+
+  function htmlToPlain(html, maxLen) {
+    var s = String(html == null ? '' : html)
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/li>/gi, '\n')
+      .replace(/<li[^>]*>/gi, '- ')
+      .replace(/<hr[^>]*>/gi, '\n---\n')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    if (maxLen && s.length > maxLen) s = s.slice(0, maxLen) + '…';
+    return s;
+  }
+  function pushHistory(userText, botHtml) {
+    if (!userText) return;
+    chatHistory.push({ role: 'user', text: String(userText).trim().slice(0, 400) });
+    if (botHtml) chatHistory.push({ role: 'assistant', text: htmlToPlain(botHtml, 650) });
+    while (chatHistory.length > AI_HISTORY_MAX * 2) chatHistory.shift();
+  }
+  function clearHistory() {
+    chatHistory = [];
+    last = { raw: '', spk: null, cong: '' };
+    pending = null;
+    convEpoch++;
+  }
+  function historyBlock() {
+    if (!chatHistory.length) return '';
+    return chatHistory.slice(-8).map(function (m) {
+      return (m.role === 'user' ? 'Usuario' : 'Asistente') + ': ' + m.text;
+    }).join('\n');
+  }
+  function todayInfo() {
+    var d = startOfDay(new Date());
+    var nextSat = nextSaturday();
+    var nextSun = addDays(nextSat, 1);
+    return {
+      iso: isoDay(d),
+      largo: fmtLong(d),
+      diaSemana: DIAS_ES[d.getDay()],
+      mes: MESES[d.getMonth()],
+      anio: d.getFullYear(),
+      proximoSabado: fmtLong(nextSat) + ' (' + isoDay(nextSat) + ')',
+      proximoDomingo: fmtLong(nextSun) + ' (' + isoDay(nextSun) + ')'
+    };
+  }
+
   function geminiSchema(s) {
     if (!s || typeof s !== 'object') return s;
     if (Array.isArray(s)) return s.map(geminiSchema);
@@ -1734,16 +1860,33 @@
     return o;
   }
   async function aiHttp(url, opts) {
-    var r = await fetch(url, opts || {});
-    if (!r.ok) {
-      var t = '';
-      try { t = (await r.text()).slice(0, 600); } catch (e) {}
-      var msg = t;
-      try { var jj = JSON.parse(t); if (jj && jj.error && jj.error.message) msg = jj.error.message; } catch (e1) {}
-      var er = new Error('HTTP ' + r.status + (msg ? ' ' + msg.slice(0, 180) : ''));
-      er.status = r.status; throw er;
+    var ac = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = null;
+    var fetchOpts = Object.assign({}, opts || {});
+    if (ac) {
+      fetchOpts.signal = ac.signal;
+      timer = setTimeout(function () { try { ac.abort(); } catch (e) {} }, AI_TIMEOUT_MS);
     }
-    return r.json();
+    try {
+      var r = await fetch(url, fetchOpts);
+      if (!r.ok) {
+        var t = '';
+        try { t = (await r.text()).slice(0, 600); } catch (e) {}
+        var msg = t;
+        try { var jj = JSON.parse(t); if (jj && jj.error && jj.error.message) msg = jj.error.message; } catch (e1) {}
+        var er = new Error('HTTP ' + r.status + (msg ? ' ' + msg.slice(0, 180) : ''));
+        er.status = r.status; throw er;
+      }
+      return await r.json();
+    } catch (e) {
+      if (e && e.name === 'AbortError') {
+        var te = new Error('Tiempo de espera agotado (' + Math.round(AI_TIMEOUT_MS / 1000) + 's)');
+        te.status = 504; te.timeout = true; throw te;
+      }
+      throw e;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
   function aiGeminiPayload(body) {
     var msgs = Array.isArray(body.messages) ? body.messages : [];
@@ -1762,11 +1905,17 @@
     if (body.response_format && body.response_format.schema) {
       try { var sch = typeof body.response_format.schema === 'string' ? JSON.parse(body.response_format.schema) : body.response_format.schema; gc.responseMimeType = 'application/json'; gc.responseSchema = geminiSchema(sch); } catch (e) {}
     }
-    if (body.thinking && body.thinking.type === 'disabled') gc.thinkingConfig = { thinkingBudget: 0 };
+    if (body.thinking) {
+      if (body.thinking.type === 'disabled') gc.thinkingConfig = { thinkingBudget: 0 };
+      else if (body.thinking.type === 'enabled' && body.thinking.budget > 0) gc.thinkingConfig = { thinkingBudget: body.thinking.budget };
+    }
     if (Object.keys(gc).length) out.generationConfig = gc;
     return out;
   }
-  function aiModelCandidates() { return [ai.model].concat(CLOUD_MODELS).filter(function (m, i, a) { return m && a.indexOf(m) === i; }); }
+  function aiModelCandidates() {
+    var base = ai.models && ai.models.length ? ai.models : CLOUD_MODELS;
+    return [ai.model].concat(base, CLOUD_MODELS).filter(function (m, i, a) { return m && a.indexOf(m) === i; });
+  }
   async function aiPost(body) {
     var payload = aiGeminiPayload(body);
     var cands = aiModelCandidates(), lastErr = null;
@@ -1783,7 +1932,7 @@
       } catch (e) {
         lastErr = e;
         var msg = String((e && e.message) || '');
-        var rotate = !!e && (e.status === 404 || e.status === 429 || e.status === 503 || (e.status === 400 && !/api key|invalid json|generationconfig|thinking|schema|field/i.test(msg) && /not found|not supported|unsupported|not available|does not exist|deprecated|no longer/i.test(msg)));
+        var rotate = !!e && (e.status === 404 || e.status === 429 || e.status === 500 || e.status === 502 || e.status === 503 || e.status === 504 || e.timeout || (e.status === 400 && !/api key|invalid json|generationconfig|thinking|schema|field/i.test(msg) && /not found|not supported|unsupported|not available|does not exist|deprecated|no longer/i.test(msg)));
         if (!rotate || i >= cands.length - 1) throw e;
       }
     }
@@ -1799,8 +1948,9 @@
     });
     var ordered = [];
     CLOUD_MODELS.forEach(function (n) { if (avail[n]) { ordered.push(n); delete avail[n]; } });
-    Object.keys(avail).forEach(function (n) { if (/^gemini-/.test(n) && !/image|tts|embedding|audio|live|native/i.test(n) && ordered.indexOf(n) < 0) ordered.push(n); });
-    return ordered.length ? ordered : CLOUD_MODELS.slice();
+    Object.keys(avail).forEach(function (n) { if (/^gemini-/.test(n) && !/image|tts|embedding|audio|live|native|veo|imagen|robotics/i.test(n) && ordered.indexOf(n) < 0) ordered.push(n); });
+    ai.models = ordered.length ? ordered : CLOUD_MODELS.slice();
+    return ai.models;
   }
   function aiText(res) {
     var c = res && res.candidates && res.candidates[0];
@@ -1810,12 +1960,16 @@
   }
   var DIAS_ES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
   function fechaTxt(d) { return d.getDate() + ' de ' + MESES[d.getMonth()].toLowerCase(); }
+
+  /* ---------- compatibilidad Etapa 1: intents clásicos ---------- */
   var AI_INTENTS = ['disponibles', 'no_disponibles', 'quien_puede', 'visitas', 'salidas', 'persona_fecha', 'persona_agenda', 'ficha', 'telefono', 'notas', 'canticos_persona', 'tema', 'cantico', 'canticos_top', 'canticos_lista', 'bosquejos', 'bloqueados', 'calificaciones', 'ausencias', 'contactos', 'estadisticas', 'eventos', 'recordatorio', 'recomendar', 'revisar', 'pdf', 'proximos', 'encargado', 'sin_discursar', 'mas_veces', 'conteo', 'congregaciones', 'buscar', 'ninguno'];
   var AI_CUANDO = ['', 'hoy', 'manana', 'pasado_manana', 'proximo_sabado', 'proximo_domingo', 'esta_semana', 'proxima_semana', 'fin_de_semana'];
+  var CU_TEXT = { hoy: 'hoy', manana: 'mañana', pasado_manana: 'pasado mañana', proximo_sabado: 'el próximo sábado', proximo_domingo: 'el próximo domingo', esta_semana: 'esta semana', proxima_semana: 'la próxima semana', fin_de_semana: 'este fin de semana' };
+
   function aiSchema() {
     var meses = [''].concat(MESES.map(function (m) { return m.toLowerCase(); }));
     return { type: 'object', additionalProperties: false,
-      properties: { intent: { type: 'string', enum: AI_INTENTS }, nombre: { type: 'string' }, congregacion: { type: 'string' }, mes: { type: 'string', enum: meses }, dia: { type: 'integer' }, cuando: { type: 'string', enum: AI_CUANDO }, rol: { type: 'string', enum: ['', 'anciano', 'siervo'] }, tema: { type: 'integer' }, cantico: { type: 'integer' }, texto: { type: 'string' } },
+      properties: { intent: { type: 'string', enum: AI_INTENTS }, nombre: { type: 'string' }, congregacion: { type: 'string' }, mes: { type: 'string', enum: meses }, dia: { type: 'integer' }, cuando: { type: 'string', enum: AI_CUANDO }, rol: { type: 'string', enum: ['', 'anciano', 'siervo', 'publicador'] }, tema: { type: 'integer' }, cantico: { type: 'integer' }, texto: { type: 'string' } },
       required: ['intent', 'nombre', 'congregacion', 'mes', 'dia', 'cuando', 'rol', 'tema', 'cantico', 'texto'] };
   }
   function fullSlots(o) { var b = { intent: 'ninguno', nombre: '', congregacion: '', mes: '', dia: 0, cuando: '', rol: '', tema: 0, cantico: 0, texto: '' }; for (var k in o) b[k] = o[k]; return b; }
@@ -1849,6 +2003,7 @@
     ['quién lleva más tiempo sin salir', { intent: 'sin_discursar' }],
     ['quién ha dado más discursos', { intent: 'mas_veces' }],
     ['cuántos ancianos tiene Castillo', { intent: 'conteo', congregacion: 'Castillo', rol: 'anciano' }],
+    ['cuántos publicadores hay', { intent: 'conteo', rol: 'publicador' }],
     ['qué congregaciones hay', { intent: 'congregaciones' }],
     ['qué bosquejos hablan de la familia', { intent: 'buscar', texto: 'familia' }],
     ['quién tiene anotado que viaja', { intent: 'buscar', texto: 'viaja' }],
@@ -1880,10 +2035,13 @@
     return picked.reverse();
   }
   function aiMessages(q) {
-    var matriz = matrizActual() || '(sin definir)';
+    var td = todayInfo(), matriz = matrizActual() || '(sin definir)';
+    var hist = historyBlock();
     var sys = 'Extrae los datos de la pregunta de una app de discursos públicos y responde SOLO un JSON. ' +
+      'Hoy es ' + td.largo + ' (' + td.iso + '). Próximo sábado: ' + td.proximoSabado + '. Congregación matriz: ' + matriz + '. ' +
       'intent: disponibles=quién está libre en un mes; quien_puede=quién puede en una fecha; no_disponibles; visitas=quién viene a una congregación; salidas=quién sale de una congregación; persona_fecha=disponibilidad de una persona; persona_agenda=a dónde va una persona; ficha, telefono, notas, canticos_persona=datos de una persona; tema=un bosquejo; cantico=quién usa un cántico; canticos_top; canticos_lista=cánticos por discursante; bosquejos=catálogo de bosquejos; bloqueados=temas bloqueados; calificaciones; ausencias; contactos=directorio de congregaciones; estadisticas=resumen y conteos de toda la app; eventos=calendario de eventos; recordatorio=plantilla de recordatorio; recomendar=sugerir un orador; revisar=conflictos o resumen; pdf; proximos=próximos discursos; encargado; sin_discursar; mas_veces; conteo; congregaciones; buscar=buscar una palabra, teléfono, correo o título en toda la app (usa texto); ninguno=no tiene relación con la app. ' +
-      'Copia nombres y congregaciones tal como están escritos en la pregunta. Usa cuando solo para fechas relativas (hoy, mañana, pasado mañana, próximo sábado…); si hay día y mes usa dia y mes. Congregación matriz: ' + matriz + '.';
+      'Copia nombres y congregaciones tal como están escritos en la pregunta (o en la conversación reciente si la pregunta usa pronombres como "su", "él", "esa congregación"). Usa cuando solo para fechas relativas; si hay día y mes usa dia y mes.' +
+      (hist ? '\n\nConversación reciente:\n' + hist : '');
     var msgs = [{ role: 'system', content: sys }];
     aiExamples(q).forEach(function (e) { msgs.push({ role: 'user', content: e[0] }); msgs.push({ role: 'assistant', content: JSON.stringify(fullSlots(e[1])) }); });
     msgs.push({ role: 'user', content: String(q) });
@@ -1897,7 +2055,12 @@
   function resolveCong(str) {
     var c = String(str || '').trim();
     if (!c) return { ok: true, name: '' };
-    var q = clean(c), cg = detectCong(q);
+    var q = clean(c);
+    if (/^(la\s+)?matriz$|^mi congregacion$|^nuestra congregacion$/.test(q)) {
+      var mz = matrizActual();
+      return mz ? { ok: true, name: mz } : { ok: false, name: '' };
+    }
+    var cg = detectCong(q);
     if (cg) return { ok: true, name: cg };
     var best = '', bd = 3;
     congNames().forEach(function (n) { var d = lev(clean(n), q); if (d < bd) { bd = d; best = n; } });
@@ -1907,10 +2070,10 @@
     if (!o || AI_INTENTS.indexOf(o.intent) < 0 || o.intent === 'ninguno') return null;
     var mes = ''; if (o.mes && MESES.some(function (m) { return m.toLowerCase() === String(o.mes).toLowerCase(); })) mes = String(o.mes).toLowerCase();
     var dia = (+o.dia >= 1 && +o.dia <= 31 && mes) ? +o.dia : 0;
-    var CU = { hoy: 'hoy', manana: 'mañana', pasado_manana: 'pasado mañana', proximo_sabado: 'el próximo sábado', proximo_domingo: 'el próximo domingo', esta_semana: 'esta semana', proxima_semana: 'la próxima semana', fin_de_semana: 'este fin de semana' };
-    var F = dia ? 'el ' + dia + ' de ' + mes : (CU[o.cuando] || '');
+    var F = dia ? 'el ' + dia + ' de ' + mes : (CU_TEXT[o.cuando] || '');
     var cr = resolveCong(o.congregacion); if (!cr.ok) return null;
-    var C = cr.name, N = String(o.nombre || '').trim(), R = o.rol === 'anciano' ? 'ancianos' : o.rol === 'siervo' ? 'siervos ministeriales' : '';
+    var C = cr.name, N = String(o.nombre || '').trim();
+    var R = o.rol === 'anciano' ? 'ancianos' : o.rol === 'siervo' ? 'siervos ministeriales' : o.rol === 'publicador' ? 'publicadores' : '';
     var tema = +o.tema > 0 ? +o.tema : 0, can = +o.cantico > 0 ? +o.cantico : 0, q = null;
     var needN = ['persona_fecha', 'persona_agenda', 'ficha', 'telefono', 'notas', 'canticos_persona'];
     if (needN.indexOf(o.intent) >= 0 && !N) return null;
@@ -1918,9 +2081,9 @@
       case 'disponibles': q = F && dia ? 'quién puede ' + F : 'disponibles ' + (mes ? 'en ' + mes : (F ? F : 'este mes')) + (R ? ' ' + R : '') + (tema ? ' con el bosquejo ' + tema : '') + (can ? ' con el cántico ' + can : ''); if (C) q += ' de ' + C; break;
       case 'quien_puede': q = 'quién puede ' + (F || (mes ? 'en ' + mes : 'este sábado')) + (C ? ' de ' + C : '') + (R ? ' ' + R : ''); break;
       case 'no_disponibles': q = 'no disponibles en ' + (mes || 'este mes') + (C ? ' de ' + C : '') + (R ? ' ' + R : ''); break;
-      case 'visitas': q = 'quién viene a ' + (C || 'la matriz') + (F ? ' ' + F : mes ? ' en ' + mes : ''); if (!C) q = 'quién viene' + (F ? ' ' + F : mes ? ' en ' + mes : ''); break;
-      case 'salidas': q = 'salidas de ' + (C || 'la matriz') + (F ? ' ' + F : mes ? ' en ' + mes : ''); if (!C) q = 'quién sale' + (F ? ' ' + F : mes ? ' en ' + mes : ''); break;
-      case 'persona_fecha': q = N + (C ? ' de ' + C : '') + ' disponible ' + (F || (mes ? 'en ' + mes : '')); break;
+      case 'visitas': q = 'quién viene' + (C ? ' a ' + C : '') + (F ? ' ' + F : mes ? ' en ' + mes : ''); break;
+      case 'salidas': q = (C ? 'salidas de ' + C : 'quién sale') + (F ? ' ' + F : mes ? ' en ' + mes : ''); break;
+      case 'persona_fecha': q = N + (C ? ' de ' + C : '') + ' disponible' + (F ? ' ' + F : mes ? ' en ' + mes : ' este mes'); break;
       case 'persona_agenda': q = F ? 'a dónde va ' + N + (C ? ' de ' + C : '') + ' ' + F : 'próximos discursos de ' + N + (C ? ' de ' + C : ''); break;
       case 'ficha': q = 'ficha de ' + N + (C ? ' de ' + C : ''); break;
       case 'telefono': q = 'teléfono de ' + N + (C ? ' de ' + C : ''); break;
@@ -1931,7 +2094,7 @@
       case 'canticos_top': q = 'cánticos más usados' + (C ? ' en ' + C : ''); break;
       case 'canticos_lista': q = 'cánticos' + (C ? ' de ' + C : '') + (R ? ' ' + R : ''); break;
       case 'bosquejos': q = 'catálogo de bosquejos'; break;
-      case 'bloqueados': q = 'temas bloqueados'; break;
+      case 'bloqueados': q = 'temas bloqueados' + (C ? ' en ' + C : ''); break;
       case 'calificaciones': q = 'calificaciones' + (C ? ' de ' + C : '') + (R ? ' ' + R : ''); break;
       case 'ausencias': q = 'ausencias' + (C ? ' de ' + C : '') + (R ? ' ' + R : ''); break;
       case 'contactos': q = C ? 'contactos de ' + C : 'contactos'; break;
@@ -1939,7 +2102,7 @@
       case 'eventos': q = mes ? 'eventos de ' + mes : 'próximos eventos'; break;
       case 'recordatorio': q = 'recordatorio'; break;
       case 'recomendar': q = 'recomiéndame un orador' + (F ? ' para ' + F : '') + (C ? ' en ' + C : '') + (R ? ' ' + R : ''); break;
-      case 'revisar': q = 'revisa los conflictos de ' + (mes || CU[o.cuando] || 'los próximos días'); break;
+      case 'revisar': q = 'revisa los conflictos de ' + (mes || CU_TEXT[o.cuando] || 'los próximos días'); break;
       case 'pdf': q = 'pdf de discursos' + (mes ? ' de ' + mes : ''); break;
       case 'proximos': q = 'próximos discursos' + (C ? ' de ' + C : ''); break;
       case 'encargado': q = C ? 'encargado de ' + C : 'quién es el encargado de discursos'; break;
@@ -1951,7 +2114,7 @@
     }
     return q && aiSafe(text, q) ? q.replace(/\s+/g, ' ').trim() : null;
   }
-  var TPL_WORDS = 'busca manana hoy sabado domingo la matriz no veces sin tiempo lleva discursar discursado pasados historial lista congregaciones cuantos disponibles disponible quien puede viene vendra salidas salida ficha telefono notas cantico canticos tema temas recomiendame orador para conflictos revisa resumen esta semana proximos proxima discursos encargado pdf mes ancianos siervos con bosquejo bosquejos cuantos discursantes hay mas usados ministeriales catalogo calificaciones ausencias contactos estadisticas eventos recordatorio plantilla bloqueados directorio cantidad publicador publicadores'.split(' ');
+  var TPL_WORDS = 'busca manana pasado hoy sabado domingo la matriz no veces sin tiempo lleva discursar discursado pasados historial lista congregaciones cuantos disponibles disponible quien puede viene vendra salidas salida ficha telefono notas cantico canticos tema temas recomiendame orador para conflictos revisa resumen esta semana proximos proxima discursos encargado pdf mes anciano ancianos siervo siervos con bosquejo bosquejos discursantes hay mas usados ministeriales ministerial catalogo calificacion calificaciones ausencia ausencias contactos estadisticas evento eventos recordatorio plantilla bloqueado bloqueados directorio cantidad publicador publicadores asignacion asignaciones este ano dias'.split(' ');
   function aiSafe(q, rew) {
     var allowed = {}, qtoks = clean(q).split(' ').filter(Boolean);
     function addAll(str) { clean(str).split(' ').forEach(function (t) { if (t) allowed[t] = 1; }); }
@@ -1960,30 +2123,462 @@
     Object.keys(STOP).forEach(function (t) { allowed[t] = 1; });
     DIAS.forEach(function (t) { allowed[t] = 1; });
     congNames().forEach(addAll); addAll(matrizActual() || '');
+    if (last.spk) { addAll(last.spk.nombre); addAll(last.spk.congregacion); }
+    chatHistory.forEach(function (m) { addAll(m.text); });
     return clean(rew).split(' ').every(function (t) {
       if (t.length < 4 || /^\d+$/.test(t) || allowed[t]) return true;
       return qtoks.some(function (k) { return lev(t, k) <= 2; });
     });
   }
 
-  /* ---------- contexto filtrado: solo salen a la nube los registros relevantes a la pregunta ---------- */
+  /* ---------- Planificador Agéntico (Etapa 1 inteligente -> herramientas locales -> síntesis Etapa 2) ---------- */
+  var AI_TOOLS = ['disponibles', 'no_disponibles', 'persona', 'asignaciones', 'recomendar', 'revisar_conflictos', 'bosquejos', 'canticos', 'ausencias', 'calificaciones', 'contactos', 'eventos', 'estadisticas', 'recordatorio', 'buscar_todo', 'pdf'];
+  var COMPLEX_RE = /\b(compara|comparacion|comparar|diferencia|diferencias|por\s*que|explica|explicame|analiza|analisis|equilibr|desequilibr|balance|planifica|plan\b|cronograma|programa\s+el|redacta|redactame|escribe|escribeme|prepara|preparame|whatsapp|mensaje|correo|email|sustituto|reemplazo|reemplaza|cubre|cubrir|prioriza|mejor(?:es)?\s+opcion|peor(?:es)?|no\s+haya|no\s+han|sin\s+haber|nunca\s+ha|frente\s+a|vs\.?|versus|ventaja|desventaja|recomendacion\s+detallada|conviene|tendria\s+que|deberia|deberian|resumen\s+ejecutivo|cuanto\s+falta|falta\s+por|disponible\s+y\s+que|excluye|excepto|menos\s+los|pero\s+no|ademas)\b/;
+  var ACTION_DRAFT_RE = /\b(redacta|redactame|escribe|escribeme|prepara|preparame|mensaje|whatsapp|recordatorio\s+para|recordarle)\b/;
+
+  function aiPlanSchema() {
+    var meses = [''].concat(MESES.map(function (m) { return m.toLowerCase(); }));
+    var toolArgs = {
+      type: 'object',
+      properties: {
+        nombre: { type: 'string' },
+        congregacion: { type: 'string' },
+        origen: { type: 'string' },
+        destino: { type: 'string' },
+        direccion: { type: 'string', enum: ['', 'destino', 'origen'] },
+        rol: { type: 'string', enum: ['', 'anciano', 'siervo', 'publicador'] },
+        mes: { type: 'string', enum: meses },
+        anio: { type: 'integer' },
+        dia: { type: 'integer' },
+        cuando: { type: 'string', enum: AI_CUANDO },
+        tema: { type: 'integer' },
+        cantico: { type: 'integer' },
+        calificacion: { type: 'string' },
+        tipo: { type: 'string', enum: ['', 'proximas', 'pasadas', 'todas', 'conflictos'] },
+        texto: { type: 'string' },
+        solo_bloqueados: { type: 'boolean' },
+        mas_usados: { type: 'boolean' },
+        no_usados_en: { type: 'string' },
+        excluir_conflictos: { type: 'boolean' },
+        incluir_sin_discursar: { type: 'boolean' },
+        todos: { type: 'boolean' }
+      }
+    };
+    return {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['direct', 'synthesize', 'chat'] },
+        rewritten: { type: 'string' },
+        tools: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', enum: AI_TOOLS },
+              args: toolArgs
+            },
+            required: ['name']
+          }
+        }
+      },
+      required: ['mode', 'rewritten', 'tools']
+    };
+  }
+  function aiPlanMessages(text) {
+    var td = todayInfo(), matriz = matrizActual() || '(sin definir)';
+    var hist = historyBlock();
+    var sys =
+      'Eres el planificador del asistente de DiscursApp (solo lectura, gestión de discursos públicos). ' +
+      'Hoy es ' + td.largo + ' (' + td.iso + '). Próximo sábado: ' + td.proximoSabado + '. Próximo domingo: ' + td.proximoDomingo + '. ' +
+      'Congregación matriz: ' + matriz + '.\n' +
+      'Decide qué herramientas locales consultar (1 a 4 llamadas) para responder con datos 100% reales. NUNCA respondas datos tú mismo en esta fase; solo devuelve JSON.\n\n' +
+      'Herramientas disponibles:\n' +
+      '- disponibles: discursantes disponibles (args: mes, dia, cuando, congregacion, rol, tema, cantico, excluir_conflictos)\n' +
+      '- no_disponibles: no disponibles en un mes (args: mes, congregacion, rol)\n' +
+      '- persona: ficha completa + historial + conflictos + notas + ausencias (args: nombre, congregacion, mes, dia, cuando)\n' +
+      '- asignaciones: salidas/visitas/agenda (args: origen, destino, congregacion, nombre, mes, anio, dia, cuando, tipo=proximas|pasadas|todas|conflictos)\n' +
+      '- recomendar: ranking inteligente para una fecha considerando rotación, calificación, conflictos, NR/ND, ausencias y temas no usados/desbloqueados (args: congregacion, direccion=destino|origen, rol, mes, dia, cuando, tema, cantico)\n' +
+      '- revisar_conflictos: detecta conflictos de semana, hoja no disponible, notas, eventos bloqueantes, temas bloqueados, temas repetidos en <1 año y NR/ND (args: congregacion, mes, anio, dia, cuando)\n' +
+      '- bosquejos: catálogo, tema específico, bloqueados, más usados o NO usados en una congregación (args: tema, texto, solo_bloqueados, mas_usados, no_usados_en)\n' +
+      '- canticos: búsqueda por número de cántico, tema, congregación, rol o más usados (args: cantico, tema, congregacion, rol, mas_usados)\n' +
+      '- ausencias: ausencias y sustitutos (args: nombre, congregacion, rol)\n' +
+      '- calificaciones: lista por calificación A+/A/B/C/NR/ND (args: congregacion, rol, calificacion)\n' +
+      '- contactos: encargado, teléfono y horario de congregaciones (args: congregacion)\n' +
+      '- eventos: calendario de eventos (args: mes, dia, cuando, todos)\n' +
+      '- estadisticas: resumen, balance de salidas/recibos por congregación, conteos por rol, rankings y quién lleva más tiempo sin discursar (args: congregacion, incluir_sin_discursar)\n' +
+      '- recordatorio: plantilla de recordatorio y borrador personalizado con la asignación de un orador (args: nombre, congregacion, mes, dia, cuando)\n' +
+      '- buscar_todo: búsqueda libre en notas, teléfonos, correos, títulos de bosquejos, ausencias, discursos y eventos (args: texto, congregacion, rol)\n' +
+      '- pdf: genera PDF descargable de la matriz (args: mes, anio, todos)\n\n' +
+      'Modos:\n' +
+      '- "direct": consulta simple y exacta que 1 sola herramienta o el motor local responde directo sin razonamiento extra (p. ej. "teléfono de Juan Pérez", "disponibles en marzo", "pdf de marzo", "contactos").\n' +
+      '- "synthesize": pregunta compleja, comparativa, analítica, con varias restricciones, planificación, redacción de mensaje/recordatorio, explicación de "por qué", sustituto, o que requiera combinar 2+ herramientas.\n' +
+      '- "chat": saludo, pregunta fuera del ámbito de la app, o solicitud de editar/borrar/agregar datos (la app es solo lectura).\n' +
+      'Copia nombres y congregaciones tal como los escribió el usuario o la conversación reciente. Resuelve referencias ("él", "su teléfono", "esa congregación", "de esos") en rewritten y en args.' +
+      (hist ? '\n\nConversación reciente:\n' + hist : '');
+    return [
+      { role: 'system', content: sys },
+      { role: 'user', content: String(text) }
+    ];
+  }
+
+  function resolveDateFromArgs(args) {
+    args = args || {};
+    var mesIdx = args.mes ? monthIdx(args.mes) : -1;
+    var dia = +args.dia || 0;
+    var anio = +args.anio || 0;
+    if (mesIdx >= 0 && dia >= 1 && dia <= 31) {
+      var today = startOfDay(new Date()), y = anio || today.getFullYear();
+      var dt = mkDate(y, mesIdx, dia);
+      if (dt && !anio && dt < today) dt = mkDate(y + 1, mesIdx, dia);
+      if (dt) return { date: dt, range: null, mes: { idx: mesIdx, explicit: true }, anio: dt.getFullYear() };
+    }
+    var cu = CU_TEXT[args.cuando] || '';
+    if (cu) {
+      var dt2 = detectDate(plain(cu));
+      var rg = dt2 ? null : detectRange(plain(cu));
+      if (dt2) return { date: dt2, range: null, mes: { idx: dt2.getMonth(), explicit: true }, anio: dt2.getFullYear() };
+      if (rg) return { date: null, range: rg, mes: { idx: rg.start.getMonth(), explicit: false }, anio: rg.start.getFullYear() };
+    }
+    return { date: null, range: null, mes: { idx: mesIdx >= 0 ? mesIdx : new Date().getMonth(), explicit: mesIdx >= 0 }, anio: anio };
+  }
+  function resolveSpeakerMatches(nombre, cong) {
+    var nq = clean(nombre || '');
+    if (!nq) return [];
+    var m = detectSpeakers(nq);
+    if (cong) {
+      var cf = m.filter(function (s) { return clean(s.congregacion) === clean(cong); });
+      if (cf.length) return cf;
+    }
+    return m;
+  }
+  function spDetailedCtx(sp, date, mesF) {
+    var all = assignments().filter(function (a) { return a._date; });
+    var today = startOfDay(new Date());
+    var mine = all.filter(function (a) { return clean(a.nombre) === clean(sp.nombre) && clean(a.origen) === clean(sp.congregacion); }).sort(function (a, b) { return a._date - b._date; });
+    var past = mine.filter(function (a) { return a._date < today; });
+    var up = mine.filter(function (a) { return a._date >= today; });
+    var lastT = past.length ? past[past.length - 1] : null;
+    var days = lastT ? Math.round((today - lastT._date) / 864e5) : null;
+    var rval = ratingVal(sp.nombre, sp.congregacion);
+    var ownR = !!(W.speakerRatings || {})[sp.nombre + '|' + sp.congregacion];
+    var mi = mesF && mesF.explicit ? mesF.idx : (date ? date.getMonth() : today.getMonth());
+    var lines = [
+      'FICHA: ' + sp.nombre + ' | ' + (sp.rol || 'Anciano') + ' | ' + (sp.congregacion || '—'),
+      'Calificación: ' + ratingLabel(rval) + ' (' + rval + (ownR ? '' : ', por defecto') + ')',
+      'Teléfono: ' + (sp.telefono && sp.telefono !== '—' ? sp.telefono : '—') + (sp.email && sp.email !== '—' ? ' | Email: ' + sp.email : ''),
+      'Disponibilidad: ' + (dispResumen(sp) || 'sin datos'),
+      'Salidas totales pasadas: ' + past.length + (lastT ? ' (última: ' + fmtDate(lastT._date) + ' → ' + lastT.destino + ', hace ' + days + ' días)' : ' (sin salidas pasadas registradas)')
+    ];
+    var temas = (sp.temas || []).map(function (t) { return Number(t); }).filter(function (t) { return !isNaN(t); }).sort(function (a, b) { return a - b; });
+    if (temas.length) {
+      lines.push('Bosquejos (' + temas.length + '): ' + temas.map(function (t) {
+        var blk = isBlockedInMonth(t, mi) ? ' [BLOQUEADO: ' + blockInfo(t) + ']' : '';
+        var cn = cantOf(sp, t) ? ' ♪' + cantOf(sp, t) : '';
+        return '#' + t + (themeTitle(t) ? ' ' + themeTitle(t) : '') + cn + blk;
+      }).join('; '));
+    }
+    if (hasNotes(sp)) lines.push('Notas adicionales: ' + String(sp.notas).trim());
+    if (date) {
+      var chk = checkDate(sp, date);
+      lines.push('Evaluación para ' + fmtLong(date) + ' (' + isoDay(date) + '): ' +
+        (chk.hard.length ? 'NO RECOMENDABLE' : chk.soft.length ? 'VERIFICAR' : 'DISPONIBLE SIN CONFLICTOS'));
+      chk.hard.forEach(function (x) { lines.push('  - [BLOQUEO/CONFLICTO] ' + htmlToPlain(x)); });
+      chk.soft.forEach(function (x) { lines.push('  - [ADVERTENCIA] ' + htmlToPlain(x)); });
+      chk.ok.forEach(function (x) { lines.push('  - [OK] ' + htmlToPlain(x)); });
+    }
+    if (up.length) lines.push('Próximas asignaciones (' + up.length + '): ' + up.map(asigCtx).join(' | '));
+    if (past.length) lines.push('Historial reciente (' + Math.min(past.length, 10) + ' de ' + past.length + '): ' + past.slice(-10).reverse().map(asigCtx).join(' | '));
+    var abs = absencesOf(sp);
+    if (abs.length) lines.push('Ausencias (' + abs.length + '): ' + abs.map(absCtx).join(' | '));
+    return lines.join('\n');
+  }
+
+  function runTool(tool, rawText) {
+    var name = tool && tool.name || '';
+    var a = (tool && tool.args) || {};
+    var td = resolveDateFromArgs(a);
+    var cr = resolveCong(a.congregacion);
+    var cong = cr.ok ? cr.name : '';
+    var oCr = resolveCong(a.origen), dCr = resolveCong(a.destino);
+    var orig = oCr.ok ? oCr.name : '', dest = dCr.ok ? dCr.name : '';
+    var role = a.rol === 'anciano' || a.rol === 'siervo' || a.rol === 'publicador' ? a.rol : '';
+    var allAsg = assignments().filter(function (x) { return x._date; });
+    var today = startOfDay(new Date());
+
+    if (name === 'disponibles') {
+      var mi = td.date ? td.date.getMonth() : td.mes.idx;
+      var tema = +a.tema > 0 ? String(+a.tema) : '';
+      var can = +a.cantico > 0 ? String(+a.cantico) : '';
+      var rows = [], excl = 0, exNR = 0;
+      speakers().forEach(function (sp) {
+        if (cong && clean(sp.congregacion) !== clean(cong)) return;
+        if (role && !rolMatch(sp.rol, role)) return;
+        if (estadoMes(sp, mi) !== 'disponible') return;
+        if (tema && (sp.temas || []).map(String).indexOf(tema) < 0) return;
+        if (can) {
+          var hasC = Object.keys(sp.canticos || {}).some(function (t) {
+            return String(parseInt(sp.canticos[t], 10)) === can && (!tema || String(t) === tema);
+          });
+          if (!hasC) return;
+        }
+        var rv = ratingVal(sp.nombre, sp.congregacion);
+        var chk = td.date ? checkDate(sp, td.date, true) : null;
+        if (a.excluir_conflictos && chk && chk.hard.length) { excl++; return; }
+        if (a.excluir_conflictos && ratingScore(rv) < 0) { exNR++; return; }
+        var lt = lastTalk(sp, td.date || today);
+        var days = lt ? Math.round(((td.date || today) - lt) / 864e5) : null;
+        var line = sp.nombre + ' | ' + sp.congregacion + ' | ' + (sp.rol || 'Anciano') + ' | calif: ' + rv;
+        if (sp.telefono && sp.telefono !== '—') line += ' | tel: ' + sp.telefono;
+        line += ' | última salida: ' + (days == null ? 'ninguna' : 'hace ' + days + ' días (' + fmtDate(lt) + ')');
+        if (chk) {
+          line += ' | estado fecha: ' + (chk.hard.length ? 'CONFLICTO (' + chk.hard.map(htmlToPlain).join('; ') + ')' : chk.soft.length ? 'VERIFICAR (' + chk.soft.map(htmlToPlain).join('; ') + ')' : 'OK');
+        }
+        if (tema) {
+          var cn = cantOf(sp, tema);
+          line += ' | tema #' + tema + (cn ? ' ♪' + cn : '') + (isBlockedInMonth(tema, mi) ? ' [BLOQUEADO]' : '');
+        }
+        if (hasNotes(sp)) line += ' | notas: ' + String(sp.notas).trim();
+        rows.push(line);
+      });
+      var head = 'DISPONIBLES ' + (td.date ? 'el ' + fmtLong(td.date) : 'en ' + MESES[mi]) +
+        (cong ? ' · ' + cong : '') + (role ? ' · ' + roleLabel(role) : '') +
+        (tema ? ' · tema #' + tema + (themeTitle(tema) ? ' ' + themeTitle(tema) : '') + (isBlockedInMonth(tema, mi) ? ' [BLOQUEADO: ' + blockInfo(tema) + ']' : '') : '') +
+        (can ? ' · cántico ♪' + can : '') + ': ' + rows.length +
+        (excl ? ' (' + excl + ' excluidos por conflicto)' : '') + (exNR ? ' (' + exNR + ' NR/ND excluidos)' : '');
+      if (td.date) eventsOn(td.date).forEach(function (e) { head += '\n- EVENTO EN ESA FECHA: ' + evCtx(e); });
+      return head + (rows.length ? '\n- ' + rows.join('\n- ') : '\n(Ninguno)');
+    }
+
+    if (name === 'no_disponibles') {
+      var mi2 = td.mes.idx, nodata = 0, out2 = [];
+      filtSp(cong, role).forEach(function (sp) {
+        var e = estadoMes(sp, mi2);
+        if (!e) { nodata++; return; }
+        if (e !== 'disponible') {
+          var nh = notesMonth(sp.notas, mi2);
+          out2.push(sp.nombre + ' | ' + sp.congregacion + ' | ' + (sp.rol || '') + ' | estado: ' + e + (nh.length ? ' | nota del mes: ' + nh.join(' / ') : ''));
+        }
+      });
+      return 'NO DISPONIBLES en ' + MESES[mi2] + (cong ? ' · ' + cong : '') + (role ? ' · ' + roleLabel(role) : '') + ': ' + out2.length +
+        (nodata ? ' (' + nodata + ' sin dato en hoja)' : '') + (out2.length ? '\n- ' + out2.join('\n- ') : '');
+    }
+
+    if (name === 'persona') {
+      var matches = resolveSpeakerMatches(a.nombre || rawText, cong);
+      if (!matches.length) return 'No se encontró al discursante «' + (a.nombre || '') + '».';
+      return matches.map(function (sp) { return spDetailedCtx(sp, td.date, td.mes); }).join('\n\n');
+    }
+
+    if (name === 'asignaciones') {
+      var tipo = a.tipo || '';
+      var spF = a.nombre ? resolveSpeakerMatches(a.nombre, orig || cong) : [];
+      var list = allAsg.filter(function (x) {
+        if (orig && clean(x.origen) !== clean(orig)) return false;
+        if (dest && clean(x.destino) !== clean(dest)) return false;
+        if (!orig && !dest && cong) {
+          if (a.direccion === 'origen' && clean(x.origen) !== clean(cong)) return false;
+          else if (a.direccion === 'destino' && clean(x.destino) !== clean(cong)) return false;
+          else if (!a.direccion && clean(x.origen) !== clean(cong) && clean(x.destino) !== clean(cong)) return false;
+        }
+        if (spF.length && !spF.some(function (sp) { return clean(sp.nombre) === clean(x.nombre) && clean(sp.congregacion) === clean(x.origen); })) return false;
+        if (td.date) return sameDay(x._date, td.date);
+        if (td.range) return x._date >= td.range.start && x._date <= td.range.end;
+        if (td.mes.explicit) return x._date.getMonth() === td.mes.idx && (!td.anio || x._date.getFullYear() === td.anio);
+        if (td.anio) return x._date.getFullYear() === td.anio;
+        if (tipo === 'pasadas') return x._date < today;
+        if (tipo === 'todas' || tipo === 'conflictos') return true;
+        return x._date >= today;
+      });
+      list.sort(function (x, y) { return tipo === 'pasadas' ? y._date - x._date : x._date - y._date; });
+      if (!list.length) return 'ASIGNACIONES: no hay registros para ese filtro.';
+      return 'ASIGNACIONES (' + list.length + '):\n- ' + list.map(function (x) {
+        var sp = spOf(x.nombre, x.origen);
+        var cn = cantOf(sp, x.temaNum);
+        var blk = x.temaNum && isBlockedInMonth(x.temaNum, x._date.getMonth()) ? ' [TEMA BLOQUEADO]' : '';
+        return isoDay(x._date) + ' (' + fmtDate(x._date) + ')' + (x.hora && x.hora !== '—' ? ' ' + x.hora : '') + ' | ' +
+          x.nombre + ' (' + x.origen + ') → ' + x.destino +
+          ' | tema #' + (x.temaNum || '?') + (themeTitle(x.temaNum) ? ' ' + themeTitle(x.temaNum) : '') + (cn ? ' ♪' + cn : '') + blk +
+          (sp && sp.telefono && sp.telefono !== '—' ? ' | tel: ' + sp.telefono : '');
+      }).join('\n- ');
+    }
+
+    if (name === 'recomendar') {
+      var rDate = td.date || nextSaturday();
+      var rDest = '', rOrig = '';
+      if (cong && a.direccion === 'origen') rOrig = cong; else if (cong) rDest = cong;
+      if (!rDest) rDest = matrizActual();
+      var rmi = rDate.getMonth(), temaReq = +a.tema > 0 ? String(+a.tema) : '', canReq = +a.cantico > 0 ? String(+a.cantico) : '';
+      var used = {};
+      if (rDest) allAsg.forEach(function (x) { var d = (rDate - x._date) / 864e5; if (clean(x.destino) === clean(rDest) && d >= 0 && d <= 365 && x.temaNum) used[String(x.temaNum)] = 1; });
+      var cands = [], exEst = 0, exCon = 0, exRat = 0, exFiltro = 0;
+      speakers().forEach(function (sp) {
+        if (rOrig && clean(sp.congregacion) !== clean(rOrig)) return;
+        if (role && !rolMatch(sp.rol, role)) return;
+        if (rDest && clean(sp.congregacion) === clean(rDest)) return;
+        if (temaReq && (sp.temas || []).map(String).indexOf(temaReq) < 0) { exFiltro++; return; }
+        if (canReq && !Object.keys(sp.canticos || {}).some(function (t) { return String(parseInt(sp.canticos[t], 10)) === canReq && (!temaReq || String(t) === temaReq); })) { exFiltro++; return; }
+        var rv = ratingVal(sp.nombre, sp.congregacion), rsc = ratingScore(rv);
+        if (rsc < 0) { exRat++; return; }
+        if (estadoMes(sp, rmi) !== 'disponible') { exEst++; return; }
+        var chk = checkDate(sp, rDate, true);
+        if (chk.hard.length) { exCon++; return; }
+        var before = allAsg.filter(function (x) { return clean(x.nombre) === clean(sp.nombre) && clean(x.origen) === clean(sp.congregacion) && x._date < rDate; }).sort(function (x, y) { return y._date - x._date; });
+        var days = before.length ? Math.round((rDate - before[0]._date) / 864e5) : null;
+        var r90 = before.filter(function (x) { return (rDate - x._date) / 864e5 <= 90; }).length;
+        var vis = rDest ? before.filter(function (x) { return clean(x.destino) === clean(rDest); }) : [];
+        var dv = vis.length ? Math.round((rDate - vis[0]._date) / 864e5) : null;
+        var abs = absencesOf(sp).length;
+        var score = Math.round(100 + (days == null ? 50 : Math.min(60, days / 3.5)) + (rsc - 70) * 0.45 - r90 * 8 - chk.soft.length * 25 - Math.min(12, abs * 3) + (rDest ? (dv == null || dv > 180 ? 15 : (dv < 60 ? -20 : 0)) : 0));
+        var sugTemas = (sp.temas || []).filter(function (t) { return !used[String(t)] && !isBlockedInMonth(t, rmi); }).map(function (t) {
+          return '#' + t + (cantOf(sp, t) ? ' ♪' + cantOf(sp, t) : '') + (themeTitle(t) ? ' ' + themeTitle(t) : '');
+        });
+        cands.push({ sp: sp, rv: rv, score: score, days: days, r90: r90, dv: dv, abs: abs, soft: chk.soft, sug: sugTemas });
+      });
+      cands.sort(function (x, y) { return y.score - x.score; });
+      var outR = 'RECOMENDACIONES para ' + fmtLong(rDate) + ' (' + isoDay(rDate) + ')' + (rDest ? ' · destino: ' + rDest : '') + (rOrig ? ' · de: ' + rOrig : '') + (role ? ' · ' + roleLabel(role) : '') + (temaReq ? ' · tema #' + temaReq : '') + (canReq ? ' · cántico ♪' + canReq : '') +
+        '\nDescartados: ' + exEst + ' no disponibles, ' + exCon + ' con conflicto, ' + exRat + ' NR/ND' + (exFiltro ? ', ' + exFiltro + ' sin tema/cántico pedido' : '') + '.';
+      eventsOn(rDate).forEach(function (e) { outR += '\nEVENTO EN ESA FECHA: ' + evCtx(e); });
+      if (!cands.length) return outR + '\nNingún candidato cumple todas las condiciones.';
+      return outR + '\nCandidatos (' + cands.length + '):\n- ' + cands.map(function (x, i) {
+        return (i + 1) + '. [score ' + x.score + '] ' + x.sp.nombre + ' (' + x.sp.congregacion + ', ' + (x.sp.rol || 'Anciano') + ', calif ' + x.rv + ')' +
+          (x.sp.telefono && x.sp.telefono !== '—' ? ' | tel ' + x.sp.telefono : '') +
+          ' | última salida: ' + (x.days == null ? 'ninguna' : 'hace ' + x.days + 'd') +
+          ' | 90d: ' + x.r90 +
+          (rDest ? ' | última visita a ' + rDest + ': ' + (x.dv == null ? 'nunca' : 'hace ' + x.dv + 'd') : '') +
+          (x.abs ? ' | ausencias: ' + x.abs : '') +
+          (x.soft.length ? ' | ADVERTENCIAS: ' + x.soft.map(htmlToPlain).join('; ') : ' | sin conflictos') +
+          (hasNotes(x.sp) ? ' | notas: ' + String(x.sp.notas).trim() : '') +
+          ' | bosquejos nuevos/no bloqueados: ' + (x.sug.length ? x.sug.slice(0, 5).join('; ') : 'ninguno');
+      }).join('\n- ');
+    }
+
+    if (name === 'revisar_conflictos') {
+      var spec = td.date ? { kind: 'day', date: td.date } : td.range ? { kind: 'range', start: td.range.start, end: td.range.end, label: td.range.label } : td.mes.explicit ? { kind: 'month', idx: td.mes.idx, year: td.anio } : { kind: 'upcoming' };
+      return 'REVISIÓN DE CONFLICTOS:\n' + htmlToPlain(ansRevision(spec, cong));
+    }
+
+    if (name === 'bosquejos') {
+      if (a.no_usados_en) {
+        var ncr = resolveCong(a.no_usados_en), nc = ncr.ok ? ncr.name : cong;
+        if (!nc) return 'Indica la congregación para ver qué bosquejos no se han presentado ahí.';
+        var usedT = {};
+        allAsg.forEach(function (x) {
+          if (clean(x.destino) === clean(nc) && x.temaNum && (!td.anio || x._date.getFullYear() === td.anio)) usedT[String(parseInt(x.temaNum, 10))] = 1;
+        });
+        var cat = W.themesMap || {}, noUs = Object.keys(cat).filter(function (n) { return !usedT[String(parseInt(n, 10))]; }).sort(function (x, y) { return (+x) - (+y); });
+        return 'BOSQUEJOS NO PRESENTADOS EN ' + nc + (td.anio ? ' en ' + td.anio : ' (historial completo)') + ': ' + noUs.length + '\n- ' +
+          noUs.map(function (n) { return '#' + n + ' ' + cat[n] + ' (' + themeHolders(n) + ' discursante(s))' + (blockInfo(n) ? ' [' + blockInfo(n) + ']' : ''); }).join('\n- ');
+      }
+      if (+a.tema > 0) return ctxCatalog(String(+a.tema), false);
+      if (a.solo_bloqueados) return ctxCatalog('', true);
+      if (a.texto) {
+        var tq = clean(a.texto), cat2 = W.themesMap || {};
+        var hits = Object.keys(cat2).filter(function (n) { return fieldMatch(tq, cat2[n]) || clean(cat2[n]).indexOf(tq) >= 0; }).sort(function (x, y) { return (+x) - (+y); });
+        return hits.length ? 'BOSQUEJOS que coinciden con «' + a.texto + '» (' + hits.length + '):\n- ' + hits.map(function (n) { return '#' + n + ' ' + cat2[n] + ' (' + themeHolders(n) + ' discursante(s))' + (blockInfo(n) ? ' [' + blockInfo(n) + ']' : ''); }).join('\n- ') : 'No hay bosquejos que coincidan con «' + a.texto + '».';
+      }
+      return ctxCatalog('', false);
+    }
+
+    if (name === 'canticos') {
+      if (a.mas_usados) return htmlToPlain(ansCanticosTop(cong));
+      return ctxSongs(cong, role, +a.cantico > 0 ? String(+a.cantico) : '');
+    }
+
+    if (name === 'ausencias') {
+      var spA = a.nombre ? resolveSpeakerMatches(a.nombre, cong) : [];
+      return ctxAbsences(cong, role, spA.length ? spA : null);
+    }
+
+    if (name === 'calificaciones') {
+      if (a.calificacion) {
+        var rvF = String(a.calificacion).trim().toUpperCase();
+        var listR = filtSp(cong, role).filter(function (sp) { return ratingVal(sp.nombre, sp.congregacion).toUpperCase() === rvF; });
+        return 'DISCURSANTES CON CALIFICACIÓN ' + rvF + (cong ? ' · ' + cong : '') + (role ? ' · ' + roleLabel(role) : '') + ': ' + listR.length +
+          (listR.length ? '\n- ' + listR.map(function (sp) { return sp.nombre + ' (' + sp.congregacion + ', ' + (sp.rol || '') + ')'; }).join('\n- ') : '');
+      }
+      return ctxRatings(cong, role);
+    }
+
+    if (name === 'contactos') return ctxContacts(cong);
+
+    if (name === 'eventos') {
+      var evs = eventsAll();
+      var hoyIso = isoDay(today);
+      var pick = td.date ? evs.filter(function (e) { var iso = isoDay(td.date); return iso >= e.fechaInicio && iso <= (e.fechaFin || e.fechaInicio); }) :
+        td.mes.explicit ? evs.filter(function (e) { return +String(e.fechaInicio).slice(5, 7) === td.mes.idx + 1; }) :
+        a.todos ? evs.slice() : evs.filter(function (e) { return String(e.fechaFin || e.fechaInicio) >= hoyIso; });
+      pick.sort(function (x, y) { return String(x.fechaInicio).localeCompare(String(y.fechaInicio)); });
+      return 'EVENTOS (' + pick.length + '):\n' + (pick.length ? '- ' + pick.map(evCtx).join('\n- ') : '(Ninguno)');
+    }
+
+    if (name === 'estadisticas') {
+      var stOut = ctxStats(cong);
+      if (a.incluir_sin_discursar) {
+        var rowsS = filtSp(cong, role).map(function (sp) {
+          var lt = lastTalk(sp, today);
+          return { sp: sp, d: lt, days: lt ? Math.round((today - lt) / 864e5) : null };
+        }).sort(function (x, y) {
+          if (x.days == null && y.days == null) return x.sp.nombre.localeCompare(y.sp.nombre, 'es');
+          if (x.days == null) return -1; if (y.days == null) return 1; return y.days - x.days;
+        });
+        stOut += '\n\nMÁS TIEMPO SIN DISCURSAR:\n- ' + rowsS.map(function (x) {
+          return x.sp.nombre + ' (' + x.sp.congregacion + '): ' + (x.days == null ? 'sin salidas registradas' : 'hace ' + x.days + ' días (' + fmtDate(x.d) + ')');
+        }).join('\n- ');
+      }
+      return stOut;
+    }
+
+    if (name === 'recordatorio') {
+      var tpl = reminderTemplate();
+      if (!a.nombre) return tpl ? 'PLANTILLA DE RECORDATORIO:\n' + tpl : 'No hay plantilla de recordatorio guardada.';
+      var spM = resolveSpeakerMatches(a.nombre, cong);
+      if (!spM.length) return (tpl ? 'PLANTILLA DE RECORDATORIO:\n' + tpl + '\n\n' : '') + 'No encontré al discursante «' + a.nombre + '».';
+      var blocks = spM.map(function (sp) {
+        var mine = allAsg.filter(function (x) { return clean(x.nombre) === clean(sp.nombre) && clean(x.origen) === clean(sp.congregacion); }).sort(function (x, y) { return x._date - y._date; });
+        var target = td.date ? mine.filter(function (x) { return sameDay(x._date, td.date); })[0] : mine.filter(function (x) { return x._date >= today; })[0];
+        if (!target) return sp.nombre + ' (' + sp.congregacion + ', tel: ' + (sp.telefono || '—') + '): no tiene discurso próximo registrado' + (td.date ? ' el ' + fmtLong(td.date) : '') + '.';
+        var msg = fillReminder(target, sp, contactOf(target.destino));
+        return 'ORADOR: ' + sp.nombre + ' (' + sp.congregacion + ') | tel: ' + (sp.telefono || '—') + '\n' +
+          'ASIGNACIÓN: ' + asigCtx(target) + '\n' +
+          'BORRADOR COMPLETO DE RECORDATORIO:\n' + msg;
+      });
+      return blocks.join('\n\n');
+    }
+
+    if (name === 'buscar_todo') {
+      var bRes = buscarGlobal(String(a.texto || rawText) + (cong ? ' en ' + cong : '') + (role ? ' ' + roleLabel(role) : ''), false);
+      return bRes ? htmlToPlain(bRes) : 'Sin coincidencias en toda la app para «' + (a.texto || rawText) + '».';
+    }
+
+    if (name === 'pdf') {
+      var pq = 'pdf de discursos' + (a.todos ? ' de todos' : td.mes.explicit ? ' de ' + MESES[td.mes.idx].toLowerCase() : '') + (td.anio ? ' ' + td.anio : '');
+      return { isHtml: true, html: ansPdf(pq, td.mes) };
+    }
+
+    return '';
+  }
+
+  /* ---------- contexto filtrado (respaldo y compatibilidad con W.__dsAsistente.ai.context) ---------- */
   function fichaCtx(sp) {
     var l = [sp.nombre + ' | ' + (sp.rol || '—') + ' | ' + (sp.congregacion || '—')];
     if (sp.telefono && sp.telefono !== '—') l.push('tel: ' + sp.telefono);
-    if (sp.email) l.push('email: ' + sp.email);
+    if (sp.email && sp.email !== '—') l.push('email: ' + sp.email);
     if (hasNotes(sp)) l.push('notas: ' + String(sp.notas || '').trim());
     var av = [], dk;
     for (dk in (sp.disponibilidad || {})) av.push(dk + ': ' + sp.disponibilidad[dk]);
     if (av.length) l.push('disponibilidad: ' + av.join(', '));
-    if ((sp.temas || []).length) l.push('bosquejos: ' + sp.temas.join(', '));
+    if ((sp.temas || []).length) l.push('bosquejos: ' + sp.temas.map(function (t) { return '#' + t + (themeTitle(t) ? ' ' + themeTitle(t) : '') + (blockInfo(t) ? ' [BLOQUEADO]' : ''); }).join(', '));
     var ck = Object.keys(sp.canticos || {});
-    if (ck.length) l.push('cánticos: ' + ck.map(function (n) { return n + '=' + sp.canticos[n]; }).join(', '));
-    var rt = (W.speakerRatings || {})[sp.nombre + '|' + sp.congregacion];
-    if (rt) l.push('calificación: ' + rt);
+    if (ck.length) l.push('cánticos: ' + ck.map(function (n) { return '#' + n + '=♪' + sp.canticos[n]; }).join(', '));
+    var rt = ratingVal(sp.nombre, sp.congregacion);
+    l.push('calificación: ' + ratingLabel(rt) + ' (' + rt + ')');
+    var lt = lastTalk(sp, startOfDay(new Date()));
+    if (lt) l.push('última salida: ' + fmtDate(lt) + ' (hace ' + Math.round((startOfDay(new Date()) - lt) / 864e5) + ' días)');
     return l.join(' · ');
   }
   function asigCtx(a) {
-    return (a.fecha || '—') + ' ' + a.nombre + ' (' + (a.origen || '?') + '→' + (a.destino || '?') + ') tema ' + (a.temaNum || '?') + (themeTitle(a.temaNum) ? ' ' + themeTitle(a.temaNum) : '') + (a.hora ? ' · ' + a.hora : '');
+    var dStr = a._date instanceof Date ? isoDay(a._date) + ' (' + fmtDate(a._date) + ')' : (a.fecha || '—');
+    return dStr + ' ' + a.nombre + ' (' + (a.origen || '?') + '→' + (a.destino || '?') + ') tema ' + (a.temaNum || '?') + (themeTitle(a.temaNum) ? ' ' + themeTitle(a.temaNum) : '') + (a.hora && a.hora !== '—' ? ' · ' + a.hora : '');
   }
   function evCtx(e) {
     return e.fechaInicio + (e.fechaFin && e.fechaFin !== e.fechaInicio ? '→' + e.fechaFin : '') + ' ' + e.nombre + (e.tipo ? ' (' + e.tipo + ')' : '') + (e.bloquea ? ' · bloquea asignaciones' : '') + (e.notas ? ' — ' + e.notas : '');
@@ -2034,7 +2629,7 @@
       if (kd) { if (!flow[kd]) flow[kd] = { name: a.destino, env: 0, rec: 0 }; flow[kd].rec++; }
     });
     var fl = Object.keys(flow).map(function (k) { return flow[k]; }).filter(function (x) { return x.env || x.rec; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'es'); });
-    if (fl.length) lines.push('Envíos y recibos: ' + fl.map(function (x) { return x.name + ': ' + x.env + ' salida(s), ' + x.rec + ' recibo(s)'; }).join('; '));
+    if (fl.length) lines.push('Envíos y recibos (balance = recibos - salidas): ' + fl.map(function (x) { var bal = x.rec - x.env; return x.name + ': ' + x.env + ' salida(s), ' + x.rec + ' recibo(s) [balance ' + (bal >= 0 ? '+' : '') + bal + ']'; }).join('; '));
     var tcnt = {};
     asgs.forEach(function (a) { var n = parseInt(a.temaNum, 10); if (!isNaN(n)) tcnt[String(n)] = (tcnt[String(n)] || 0) + 1; });
     var tks = Object.keys(tcnt).sort(function (a, b) { return tcnt[b] - tcnt[a] || parseInt(a, 10) - parseInt(b, 10); });
@@ -2172,7 +2767,9 @@
   }
   function aiContext(text) {
     var q0 = clean(text);
-    var spks = detectSpeakers(q0), cg = detectCong(q0), mesF = detectMonth(q0), role = roleFilter(q0);
+    var dateF = detectDate(plain(text));
+    var spks = detectSpeakers(q0), cg = detectCong(q0), mesF = dateF ? { idx: dateF.getMonth(), explicit: true } : detectMonth(q0), role = roleFilter(q0);
+    var ym = q0.match(/\b(20\d{2})\b/), targetYear = ym ? +ym[1] : 0;
     if (spks.length && cg) {
       var sf = spks.filter(function (sp) { return clean(sp.congregacion) === clean(cg); });
       if (sf.length) spks = sf;
@@ -2181,40 +2778,41 @@
     try { asigs = assignments(); } catch (e) {}
     try { evs = eventsAll(); } catch (e) {}
     var sect = [];
+    var td = todayInfo();
     var askAbs = /ausenci|ausent|sustitut|reemplaz|\bfaltas?\b/.test(q0);
     var askRat = /calificaci|\brating\b|puntuaci/.test(q0);
     var askCat = /bosquej|\btemas?\b|catalogo|bloquead/.test(q0);
-    var askStats = /estadistic|\bresumen\b|\bresume\b|\bcuant[oa]s\b|\bcantidad\b|\btotal\b|panorama|\bcomo vamos\b|estado (del|de la) (circuito|app|registro)/.test(q0);
+    var askStats = /estadistic|\bresumen\b|\bresume\b|\bcuant[oa]s\b|\bcantidad\b|\btotal\b|panorama|\bcomo vamos\b|equilibr|balance|estado (del|de la) (circuito|app|registro)/.test(q0);
     var askContact = /contact|directorio|encargad|coordinador|telefon|celular|whatsapp|horario|correo|email/.test(q0);
     var askSongs = /cantic|cancion|♪/.test(q0);
     var askDisp = /disponib|\blibre\b|ocupad|asignad|\bpuede\b|\bpueden\b|\bpodra\b/.test(q0);
     var askNotes = /notas?|anotacion|observacion|menciona/.test(q0);
     var askEv = /evento|calendario|actividad|asamblea|congreso|conmemoracion|reuni/.test(q0);
-    var askRec = /recordatorio|plantilla/.test(q0);
+    var askRec = /recordatorio|plantilla|whatsapp|redact/.test(q0);
+    var askCmp = /compara|demas|otros de|sustituto|reemplazo/.test(q0);
     var broad = /toda la app|toda la informacion|todo sobre la app|que hay en la app|que informacion hay|informacion general|datos generales|que datos hay|todo el sistema|toda la aplicacion/.test(q0);
     var temaOnly = (q0.match(/\b(?:tema|bosquejo)\s*#?\s*(\d{1,3})\b/) || [])[1] || '';
     var onlyBlocked = askCat && /bloquead/.test(q0) && !/catalogo|todos los (temas|bosquejos)/.test(q0);
     var onlySong = (q0.match(/\b(?:cantico|cancion|♪)\s*(?:n(?:um(?:ero)?)?\.?\s*)?#?\s*(\d{1,3})\b/) || [])[1] || '';
     var onlySection = !!(askCat || askRat || askAbs || askSongs || askContact || askStats || askRec) && !broad &&
-      !/asign|discurs|event|calendario|agenda|proxim|estado|resumen|resume|revis|disponib|libre|puede|pueden|podra|visita|salida/.test(q0);
-    sect.push({ p: 1, s: 'Congregación matriz: ' + (matrizActual() || '(sin definir)') + (cg ? '\nCongregación consultada: ' + cg : '') });
+      !/asign|discurs|event|calendario|agenda|proxim|estado|resumen|resume|revis|disponib|libre|puede|pueden|podra|visita|salida|compara/.test(q0);
+    sect.push({ p: 1, s: 'Fecha de hoy: ' + td.largo + ' (' + td.iso + ')\nCongregación matriz: ' + (matrizActual() || '(sin definir)') + (cg ? '\nCongregación consultada: ' + cg : '') });
     var ids = {};
     if (spks.length) {
       spks.forEach(function (sp) {
         ids[norm(sp.nombre) + '|' + norm(sp.congregacion)] = 1;
-        sect.push({ p: 2, s: 'Persona: ' + fichaCtx(sp) });
-        if (askAbs) sect.push({ p: 2, s: ctxAbsences('', '', [sp]) });
+        sect.push({ p: 2, s: spDetailedCtx(sp, dateF, mesF) });
       });
-      var mias = asigs.filter(function (a) { return ids[norm(a.nombre) + '|' + norm(a.origen)] || ids[norm(a.nombre) + '|' + norm(a.destino)]; });
-      if (mias.length) sect.push({ p: 3, s: 'Asignaciones de estas personas:\n- ' + mias.map(asigCtx).join('\n- ') });
-    } else {
-      if (cg) {
-        sect.push({ p: 2, s: ctxContacts(cg) });
-        var rc = speakers().filter(function (sp) { return clean(sp.congregacion) === clean(cg); });
-        if (rc.length) sect.push({ p: 3, s: 'Discursantes de ' + cg + ' (' + rc.length + '):\n- ' + rc.map(function (sp) {
-          return ctxSpeakerLine(sp, { tel: true, not: true, disp: askDisp || broad, tem: askCat || broad, cant: askSongs || broad });
-        }).join('\n- ') });
-      }
+    }
+    var needCongRoster = !spks.length || askCmp || askDisp;
+    if (cg && needCongRoster) {
+      sect.push({ p: 2, s: ctxContacts(cg) });
+      var rc = speakers().filter(function (sp) { return clean(sp.congregacion) === clean(cg); });
+      if (rc.length) sect.push({ p: 3, s: 'Discursantes de ' + cg + ' (' + rc.length + '):\n- ' + rc.map(function (sp) {
+        return ctxSpeakerLine(sp, { tel: true, not: true, disp: askDisp || broad || askCmp, tem: askCat || broad, cant: askSongs || broad });
+      }).join('\n- ') });
+    }
+    if (!spks.length || askCmp) {
       var qLow = clean(q0);
       var wantListCtx = (/(list|todos|todas|cuales|cuantos|cuantas)/.test(qLow) && /(discursant|orador|persona|gente|hermano|todos|todas)/.test(qLow)) || /(discursantes|oradores)/.test(qLow);
       if (wantListCtx) {
@@ -2226,29 +2824,31 @@
       }
       var sel = [];
       if (!onlySection) {
-        if (mesF.explicit) sel = asigs.filter(function (a) { return a._date instanceof Date && a._date.getMonth() === mesF.idx; });
-        if (!sel.length) { var hoyD = new Date(); hoyD.setHours(0, 0, 0, 0); sel = asigs.filter(function (a) { return a._date instanceof Date && a._date >= hoyD; }); }
+        if (mesF.explicit) sel = asigs.filter(function (a) { return a._date instanceof Date && a._date.getMonth() === mesF.idx && (!targetYear || a._date.getFullYear() === targetYear); });
+        if (!sel.length) { var hoyD = startOfDay(new Date()); sel = asigs.filter(function (a) { return a._date instanceof Date && a._date >= hoyD; }); }
         if (!sel.length) sel = asigs;
       }
-      if (sel.length) sect.push({ p: mesF.explicit ? 3 : 5, s: (mesF.explicit ? 'Asignaciones de ' + MESES[mesF.idx] : 'Próximas asignaciones') + ':\n- ' + sel.map(asigCtx).join('\n- ') });
-      if (!onlySection) {
-        var hoy = new Date().toISOString().slice(0, 10);
-        var evPick;
-        if (askEv) {
-          evPick = mesF.explicit ? evs.filter(function (e) { return +String(e.fechaInicio).slice(5, 7) === mesF.idx + 1; }) : evs.slice();
-        } else evPick = evs.filter(function (e) { return e && e.fechaFin && e.fechaFin >= hoy; });
-        evPick = evPick.slice().sort(function (a, b) { return String(a.fechaInicio).localeCompare(String(b.fechaInicio)); });
-        if (evPick.length) sect.push({ p: askEv ? 3 : 5, s: (askEv ? (mesF.explicit ? 'Eventos de ' + MESES[mesF.idx] : 'Eventos del calendario') : 'Próximos eventos') + ':\n- ' + evPick.map(evCtx).join('\n- ') });
-      }
-      if (askCat || broad) sect.push({ p: 2, s: ctxCatalog(temaOnly, onlyBlocked) });
-      if (askStats || broad) sect.push({ p: 2, s: ctxStats(cg) });
-      if (askRat) sect.push({ p: 2, s: ctxRatings(cg, role) });
-      if (askAbs) sect.push({ p: 2, s: ctxAbsences(cg, role) });
-      if (askContact && !cg) sect.push({ p: 2, s: ctxContacts('') });
-      if (askSongs) sect.push({ p: 3, s: ctxSongs(cg, role, onlySong) });
-      if (askDisp) sect.push({ p: 3, s: ctxAvail(cg, role, mesF) });
-      if (askNotes) sect.push({ p: 3, s: ctxNotes(cg, role) });
-      if ((askRec || broad) && reminderTemplate()) sect.push({ p: 4, s: ctxRecordatorio() });
+      if (sel.length) sect.push({ p: mesF.explicit ? 3 : 5, s: (mesF.explicit ? 'Asignaciones de ' + MESES[mesF.idx] + (targetYear ? ' ' + targetYear : '') : 'Próximas asignaciones') + ':\n- ' + sel.map(asigCtx).join('\n- ') });
+    }
+    if (!onlySection || askEv || dateF) {
+      var hoyIso = isoDay(startOfDay(new Date()));
+      var evPick;
+      if (askEv) evPick = mesF.explicit ? evs.filter(function (e) { return +String(e.fechaInicio).slice(5, 7) === mesF.idx + 1; }) : evs.slice();
+      else evPick = evs.filter(function (e) { return e && String(e.fechaFin || e.fechaInicio) >= hoyIso; });
+      evPick = evPick.slice().sort(function (a, b) { return String(a.fechaInicio).localeCompare(String(b.fechaInicio)); });
+      if (evPick.length) sect.push({ p: askEv ? 3 : 5, s: (askEv ? (mesF.explicit ? 'Eventos de ' + MESES[mesF.idx] : 'Eventos del calendario') : 'Próximos eventos') + ':\n- ' + evPick.map(evCtx).join('\n- ') });
+    }
+    if (askCat || broad) sect.push({ p: 2, s: ctxCatalog(temaOnly, onlyBlocked) });
+    if (askStats || broad) sect.push({ p: 2, s: ctxStats(cg) });
+    if (askRat) sect.push({ p: 2, s: ctxRatings(cg, role) });
+    if (askAbs) sect.push({ p: 2, s: ctxAbsences(cg, role, spks.length && !askCmp ? spks : null) });
+    if (askContact && !cg) sect.push({ p: 2, s: ctxContacts('') });
+    if (askSongs && !spks.length) sect.push({ p: 3, s: ctxSongs(cg, role, onlySong) });
+    if (askDisp && !spks.length) sect.push({ p: 3, s: ctxAvail(cg, role, mesF) });
+    if (askNotes && !spks.length) sect.push({ p: 3, s: ctxNotes(cg, role) });
+    if ((askRec || broad) && reminderTemplate()) {
+      sect.push({ p: 3, s: ctxRecordatorio() });
+      if (spks.length) sect.push({ p: 2, s: runTool({ name: 'recordatorio', args: { nombre: spks[0].nombre, congregacion: spks[0].congregacion, mes: dateF ? MESES[dateF.getMonth()].toLowerCase() : '', dia: dateF ? dateF.getDate() : 0 } }, text) });
     }
     var terms = ctxTerms(removeCong(q0, cg));
     if (terms.length) {
@@ -2264,7 +2864,12 @@
         var why = '';
         (d.f || []).forEach(function (f) {
           if (why || !f[1]) return;
-          for (var ti = 0; ti < terms.length; ti++) { if (fieldMatch(terms[ti], f[1])) { why = f[0] + ': ' + String(f[1]).slice(0, 90); break; } }
+          for (var ti = 0; ti < terms.length; ti++) {
+            if (fieldMatch(terms[ti], f[1])) {
+              why = f[0] + ': ' + htmlToPlain(gsSnippet(f[1], terms));
+              break;
+            }
+          }
         });
         if (!why) return;
         if (d.t === 'persona') hits.push(d.s.nombre + ' (' + d.s.congregacion + ') — ' + why);
@@ -2289,36 +2894,151 @@
     var cut = out.lastIndexOf('\n', 40000);
     return out.slice(0, cut > 0 ? cut : 40000);
   }
+
   function aiDirectMessages(text, ctx) {
+    var td = todayInfo(), hist = historyBlock();
+    var sys =
+      'Eres el asistente inteligente de DiscursApp, una app de gestión de discursos públicos. ' +
+      'Hoy es ' + td.largo + ' (' + td.iso + '). Próximo sábado: ' + td.proximoSabado + '. Congregación matriz: ' + (matrizActual() || '(sin definir)') + '.\n' +
+      'Tu única fuente de verdad es el CONTEXTO con datos reales de la app (pre-filtrados y pre-calculados localmente: fichas, disponibilidad, conflictos, asignaciones, bosquejos y bloqueos, cánticos, calificaciones, ausencias, contactos, eventos, estadísticas y recordatorios).\n' +
+      'Reglas estrictas:\n' +
+      '1. Responde en español, claro, útil y bien estructurado, usando HTML simple (<b>, <br>, <ul><li>, <p>).\n' +
+      '2. NUNCA inventes nombres, teléfonos, fechas, notas, motivos, calificaciones ni cifras. Si un dato no está en el contexto, di exactamente: «No encuentro eso en los datos de la app».\n' +
+      '3. Cuando el usuario pida una lista o enumeración, enumera TODOS los elementos que aparezcan en el contexto, aunque sean muchos: jamás uses «y otros», «y N más» ni puntos suspensivos.\n' +
+      '4. Si analizas recomendaciones, planes o conflictos, señala alertas importantes (conflictos de semana, temas bloqueados, notas con fechas, calificaciones NR/ND, ausencias previas y equilibrio de salidas/recibos).\n' +
+      '5. Si el usuario pide redactar un recordatorio o mensaje de WhatsApp, usa el borrador/plantilla real del contexto y conserva exactamente los datos.\n' +
+      '6. Eres de solo lectura: si piden modificar, borrar o agregar datos, aclara amablemente que no puedes editar la hoja ni la app.\n' +
+      '7. No menciones que eres una IA ni hables de procesos internos, herramientas ni JSON.' +
+      (hist ? '\n\nCONVERSACIÓN RECIENTE:\n' + hist : '');
     return [
-      { role: 'system', content: 'Eres el asistente de una app de gestión de discursos públicos. Tu única fuente es el CONTEXTO con datos reales de la app que va en el primer mensaje; ese contexto puede incluir cualquier sección de la app (discursantes, disponibilidad, asignaciones, bosquejos y bloqueos, cánticos, calificaciones, ausencias y sustitutos, contactos, eventos, estadísticas, recordatorios). Filtra y responde con lo que corresponda a la pregunta. Responde en español, breve y directo, con HTML simple (<b>, <br>, •, listas <ul><li>). No inventes jamás nombres, teléfonos, fechas, notas, motivos ni cifras: si la respuesta no está en el contexto, di exactamente «No encuentro eso en los datos de la app». No menciones que eres una IA ni hables de procesos; responde solo lo preguntado. Nunca abrevies ni resumas listados: enumera todos los elementos que aparezcan en el contexto, aunque sean muchos; no uses «y otros», «y N más» ni puntos suspensivos. Solo puedes consultar: si te piden modificar, borrar o agregar datos, indica que el asistente es de solo lectura y no edita la hoja ni la app.' },
+      { role: 'system', content: sys },
       { role: 'user', content: 'CONTEXTO (datos reales de la app):\n' + ctx + '\n\nPREGUNTA DEL USUARIO: ' + text }
     ];
+  }
+
+  function mdToSimpleHtml(t) {
+    var s = String(t == null ? '' : t);
+    // Si no viene con etiquetas de bloque HTML, convierte listas y negritas Markdown comunes
+    s = s.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
+    s = s.replace(/__([^_\n]+)__/g, '<b>$1</b>');
+    s = s.replace(/^#{1,4}\s+(.+)$/gm, '<b>$1</b>');
+    var lines = s.split(/\r?\n/), out = [], inUl = false, inOl = false;
+    function closeLists() {
+      if (inUl) { out.push('</ul>'); inUl = false; }
+      if (inOl) { out.push('</ol>'); inOl = false; }
+    }
+    lines.forEach(function (ln) {
+      var trimmed = ln.trim();
+      var mUl = /^[-*•]\s+(.+)$/.exec(trimmed);
+      var mOl = /^\d+[.)]\s+(.+)$/.exec(trimmed);
+      if (mUl && !/<ul>/i.test(s)) {
+        if (inOl) { out.push('</ol>'); inOl = false; }
+        if (!inUl) { out.push('<ul>'); inUl = true; }
+        out.push('<li>' + mUl[1] + '</li>');
+      } else if (mOl && !/<ol>/i.test(s) && !/<ul>/i.test(s)) {
+        if (inUl) { out.push('</ul>'); inUl = false; }
+        if (!inOl) { out.push('<ol>'); inOl = true; }
+        out.push('<li>' + mOl[1] + '</li>');
+      } else {
+        closeLists();
+        if (trimmed) out.push(ln);
+        else if (out.length && out[out.length - 1] !== '<br>') out.push('<br>');
+      }
+    });
+    closeLists();
+    return out.join('\n').replace(/\n*(<\/?(?:ul|ol|li)>)\n*/gi, '$1').replace(/\n+/g, '<br>').replace(/(<br>\s*){3,}/g, '<br><br>');
   }
   function aiSan(t) {
     var s2 = String(t == null ? '' : t);
     s2 = s2.replace(/<\s*(script|style|iframe|object|embed|svg)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '');
+    s2 = mdToSimpleHtml(s2);
     s2 = s2.replace(/<[^>]*>/g, function (m) {
       var x = m.replace(/\s*\/\s*$/, '>').replace(/\s+/g, '');
-      return /^<\/?(?:b|i|u|br|hr|strong|em|ul|ol|li|p|span)>$/i.test(x) ? m : '';
+      return /^<\/?(?:b|i|u|br|hr|strong|em|ul|ol|li|p|span|code|pre)>$/i.test(x) ? m : '';
     });
     return s2.replace(/\son\w+\s*=\s*"[^"]*"/gi, '').replace(/\son\w+\s*=\s*'[^']*'/gi, '').trim();
   }
-  async function aiDirect(text) {
-    var ctx = aiContext(text);
+
+  function buildSmartActions(text, plan) {
+    var btns = [], seen = {};
+    function addBtn(q, label) {
+      if (!q || seen[q] || btns.length >= 3) return;
+      seen[q] = 1;
+      btns.push('<button type="button" class="dsa-pick" data-q="' + esc(q) + '">' + esc(label) + '</button>');
+    }
+    var spk = (plan && plan.tools || []).map(function (t) { return t.args && t.args.nombre; }).filter(Boolean)[0] || '';
+    var spObjs = spk ? resolveSpeakerMatches(spk, '') : [];
+    var sp = spObjs.length === 1 ? spObjs[0] : (last.spk || null);
+    var tools = (plan && plan.tools || []).map(function (t) { return t.name; });
+    if (tools.indexOf('recomendar') >= 0) {
+      addBtn('Revisa los conflictos de este mes', 'Revisar conflictos');
+      if (matrizActual()) addBtn('Quién viene a ' + matrizActual() + ' este mes', 'Visitas a ' + matrizActual());
+    }
+    if (tools.indexOf('recordatorio') >= 0 && sp) {
+      var td = startOfDay(new Date());
+      var nxt = assignments().filter(function (x) { return x._date && x._date >= td && clean(x.nombre) === clean(sp.nombre) && clean(x.origen) === clean(sp.congregacion); }).sort(function (x, y) { return x._date - y._date; })[0];
+      if (nxt) {
+        var wd = waDigits(sp.telefono);
+        var msg = fillReminder(nxt, sp, contactOf(nxt.destino));
+        if (wd && msg) btns.push('<a class="dsa-pick" href="https://wa.me/' + esc(wd) + '?text=' + encodeURIComponent(msg) + '" target="_blank" rel="noopener">📲 Abrir en WhatsApp</a>');
+      }
+      addBtn('Ficha de ' + sp.nombre + ' de ' + sp.congregacion, 'Ver ficha');
+    } else if (tools.indexOf('persona') >= 0 && sp) {
+      addBtn('Redáctame el recordatorio de ' + sp.nombre + ' de ' + sp.congregacion, 'Redactar recordatorio');
+      addBtn('Cánticos de ' + sp.nombre + ' de ' + sp.congregacion, 'Sus cánticos');
+    } else if (tools.indexOf('revisar_conflictos') >= 0) {
+      addBtn('Recomiéndame un orador para el próximo sábado', 'Recomendar orador');
+    } else if (tools.indexOf('estadisticas') >= 0) {
+      addBtn('Quién lleva más tiempo sin discursar', 'Más tiempo sin salir');
+      addBtn('Temas bloqueados', 'Temas bloqueados');
+    }
+    return btns.length ? '<div class="dsa-sugs">' + btns.join(' ') + '</div>' : '';
+  }
+
+  async function aiSynthesize(text, ctx, complex) {
     if (!ctx) return '';
     var msgs = aiDirectMessages(text, ctx);
-    var body = { messages: msgs, temperature: 0, max_tokens: 4096, thinking: { type: 'disabled' } };
+    var body = {
+      messages: msgs,
+      temperature: complex ? 0.2 : 0,
+      max_tokens: 4096,
+      thinking: complex ? { type: 'enabled', budget: 1024 } : { type: 'disabled' }
+    };
     var res;
     try { res = await aiPost(body); }
     catch (e) {
       if (e && (e.status === 400 || e.status === 422)) { delete body.thinking; res = await aiPost(body); }
       else throw e;
     }
-    var raw = aiText(res);
-    var h = aiSan(raw);
+    return aiSan(aiText(res));
+  }
+  async function aiDirect(text) {
+    var ctx = aiContext(text);
+    if (!ctx) return '';
+    var h = await aiSynthesize(text, ctx, COMPLEX_RE.test(clean(text)));
     if (!h) return '';
     return '<span class="dsa-dim">Respuesta con IA (solo con tus datos):</span><br>' + h;
+  }
+
+  async function aiPlan(text) {
+    var msgs = aiPlanMessages(text);
+    var req = { messages: msgs, temperature: 0, max_tokens: 600, thinking: { type: 'disabled' } };
+    var attempts = [
+      function () { var b = Object.assign({}, req); b.response_format = { type: 'json_object', schema: JSON.stringify(aiPlanSchema()) }; return b; },
+      function () { return Object.assign({}, req); },
+      function () { var b = Object.assign({}, req); delete b.thinking; return b; },
+      function () { return { messages: msgs }; }
+    ];
+    var res = null;
+    for (var i = 0; i < attempts.length; i++) {
+      try { res = await aiPost(attempts[i]()); break; }
+      catch (e) { if (!((e && (e.status === 400 || e.status === 422)) && i < attempts.length - 1)) throw e; }
+    }
+    var p = aiParse(aiText(res));
+    if (!p || !Array.isArray(p.tools)) return null;
+    p.tools = p.tools.filter(function (t) { return t && AI_TOOLS.indexOf(t.name) >= 0; }).slice(0, 4);
+    if (['direct', 'synthesize', 'chat'].indexOf(p.mode) < 0) p.mode = p.tools.length > 1 ? 'synthesize' : 'direct';
+    return p;
   }
 
   async function aiRewrite(text) {
@@ -2340,31 +3060,127 @@
   }
   function snapshot() { return { raw: last.raw, spk: last.spk, cong: last.cong }; }
   function restore(sn) { last.raw = sn.raw; last.spk = sn.spk; last.cong = sn.cong; }
+
   async function aiAnswer(text, fallbackHtml) {
     if (!ai.on) return fallbackHtml;
-    var sn = snapshot(), rew = null, out = '', s1err = null;
-    try { rew = await aiRewrite(text); if (rew) out = responder(rew); }
-    catch (e) { s1err = e; }
-    if (rew && !isFallback(out) && !weakHit)
-      return '<span class="dsa-dim">Entendí con IA: «' + esc(rew) + '»</span><br>' + out;
-    restore(sn);
-    // Etapa 2: la consulta no encaja con el motor → la IA responde directamente con un paquete
-    // de contexto que SOLO incluye los datos relevantes a la pregunta (nunca el dataset completo).
-    var skip = s1err && ([401, 402, 403, 429].indexOf(s1err.status) >= 0 || (s1err.status === 400 && /api key/i.test(String(s1err.message || ''))));
-    if (!skip) {
+    var sn = snapshot(), qLow = clean(text), isComplex = COMPLEX_RE.test(qLow) || ACTION_DRAFT_RE.test(qLow);
+    var plan = null, s1err = null;
+    try { plan = await aiPlan(text); } catch (e) { s1err = e; }
+
+    var skipFallback = s1err && ([401, 402, 403, 429].indexOf(s1err.status) >= 0 || (s1err.status === 400 && /api key/i.test(String(s1err.message || ''))));
+    if (plan) {
+      var rew = String(plan.rewritten || '').trim();
+      if (plan.mode === 'chat' && !plan.tools.length) {
+        if (/\b(agrega|agregar|edita|editar|modifica|modificar|cambia|cambiar|borra|borrar|elimina|eliminar|actualiza|actualizar|guarda|guardar)\b/.test(qLow)) {
+          return 'El asistente es de <b>solo lectura</b>: puedo consultar y analizar todos los datos de la app, pero no modifico la hoja de cálculo ni los registros.';
+        }
+        if (/\b(ayuda|que puedes|como funcionas|que sabes)\b/.test(qLow)) return helpText();
+        return fallbackHtml;
+      }
+      // Si el plan pide PDF, ejecutarlo directo
+      var pdfTool = plan.tools.filter(function (t) { return t.name === 'pdf'; })[0];
+      if (pdfTool) {
+        var pdfOut = runTool(pdfTool, text);
+        if (pdfOut && pdfOut.isHtml) {
+          pushHistory(text, pdfOut.html);
+          return '<span class="dsa-dim">Generado con IA:</span><br>' + pdfOut.html;
+        }
+      }
+      // Si es simple (1 herramienta, no complejo), intentar respuesta exacta local rápida
+      var wantSynth = plan.mode === 'synthesize' || plan.tools.length > 1 || isComplex || ACTION_DRAFT_RE.test(qLow);
+      if (!wantSynth && rew) {
+        var localOut = '';
+        if (aiSafe(text, rew)) {
+          localOut = responder(rew);
+          if (localOut && !isFallback(localOut) && !weakHit) {
+            var acts = buildSmartActions(text, plan);
+            pushHistory(text, localOut);
+            return '<span class="dsa-dim">Entendí con IA: «' + esc(rew) + '»</span><br>' + localOut + acts;
+          }
+        }
+        restore(sn);
+      }
+      // Ejecutar herramientas locales elegidas por el planificador y sintetizar con Gemini
+      if (plan.tools.length) {
+        var chunks = [];
+        plan.tools.forEach(function (t) {
+          try {
+            var r = runTool(t, text);
+            if (r && r.isHtml) chunks.push(htmlToPlain(r.html));
+            else if (r) chunks.push(String(r));
+          } catch (eTool) { console.warn('Tool error:', t.name, eTool); }
+        });
+        var toolCtx = chunks.filter(Boolean).join('\n\n---\n\n');
+        if (toolCtx) {
+          if (toolCtx.length > 40000) {
+            var cut = toolCtx.lastIndexOf('\n', 40000);
+            toolCtx = toolCtx.slice(0, cut > 0 ? cut : 40000);
+          }
+          // Actualizar memoria de persona/congregación si el plan la detectó
+          plan.tools.forEach(function (t) {
+            var ta = t.args || {};
+            if (ta.nombre) {
+              var ms = resolveSpeakerMatches(ta.nombre, ta.congregacion || '');
+              if (ms.length === 1) last.spk = ms[0];
+            }
+            if (ta.congregacion) {
+              var rc = resolveCong(ta.congregacion);
+              if (rc.ok && rc.name) last.cong = rc.name;
+            }
+          });
+          try {
+            var synth = await aiSynthesize(text, toolCtx, wantSynth);
+            if (synth) {
+              var acts2 = buildSmartActions(text, plan);
+              pushHistory(text, synth);
+              return '<span class="dsa-dim">Asistente IA (datos verificados):</span><br>' + synth + acts2;
+            }
+          } catch (eSynth) { if (!s1err) s1err = eSynth; }
+        }
+      }
+    }
+
+    // Respaldo: Etapa 1 clásica + Etapa 2 contexto filtrado
+    if (!skipFallback) {
+      try {
+        var rew2 = await aiRewrite(text);
+        if (rew2) {
+          var out2 = responder(rew2);
+          if (!isFallback(out2) && !weakHit) {
+            pushHistory(text, out2);
+            return '<span class="dsa-dim">Entendí con IA: «' + esc(rew2) + '»</span><br>' + out2;
+          }
+          restore(sn);
+        }
+      } catch (eR) { if (!s1err) s1err = eR; }
       try {
         var d = await aiDirect(text);
-        if (d) return d;
+        if (d) {
+          pushHistory(text, d);
+          return d;
+        }
       } catch (e2) { if (!s1err) s1err = e2; }
     }
     if (s1err) {
       ai.err = String((s1err && s1err.message) || s1err);
-      return fallbackHtml + '<br><span class="dsa-dim">La IA no está disponible ahora (' + esc(ai.err.slice(0, 80)) + ').</span>';
+      return fallbackHtml + '<br><span class="dsa-dim">La IA no está disponible ahora (' + esc(ai.err.slice(0, 90)) + ').</span>';
     }
     return fallbackHtml;
   }
 
-    W.__dsAsistente = { buscar: buscarGlobal, responder: responder, elegir: elegir, saludo: saludo, weak: function () { return weakHit; }, ai: { state: ai, rewrite: aiRewrite, answer: aiAnswer, messages: aiMessages, query: aiQuery, parse: aiParse, schema: aiSchema, safe: aiSafe, context: aiContext, direct: aiDirect, san: aiSan, isFallback: isFallback, snapshot: snapshot, restore: restore } };
+  W.__dsAsistente = {
+    buscar: buscarGlobal, responder: responder, elegir: elegir, saludo: saludo,
+    weak: function () { return weakHit; },
+    ai: {
+      state: ai, rewrite: aiRewrite, answer: aiAnswer, messages: aiMessages,
+      query: aiQuery, parse: aiParse, schema: aiSchema, safe: aiSafe,
+      context: aiContext, direct: aiDirect, san: aiSan, isFallback: isFallback,
+      snapshot: snapshot, restore: restore,
+      plan: aiPlan, runTool: runTool, synthesize: aiSynthesize,
+      history: function () { return chatHistory.slice(); },
+      clearHistory: clearHistory, fillReminder: fillReminder
+    }
+  };
   if (typeof document === 'undefined') return;
 
   /* ---------- interfaz ---------- */
@@ -2393,7 +3209,8 @@
     ".dsa-hr{border:0;border-top:.5px solid var(--dsa-line);margin:10px 0}",
     ".dsa-notes{margin-top:8px;padding:8px 11px;border-radius:12px;border-left:3px solid var(--dsa-acc);background:rgba(0,113,227,.07)}",
     ".dsa-pick{border:0;background:rgba(0,113,227,.1);color:var(--dsa-acc);border-radius:999px;padding:4px 12px;font-size:12.5px;font-weight:650;cursor:pointer;font-family:inherit;margin:2px 2px 2px 0;transition:background .15s,transform .1s}.dsa-pick:hover{background:rgba(0,113,227,.2)}.dsa-pick:active{transform:scale(.96)}",
-    ".dsa-m input{width:100%;box-sizing:border-box;margin:6px 0;padding:9px 11px;border-radius:12px;border:1px solid var(--dsa-line);background:var(--bg-card,rgba(255,255,255,.85));color:var(--text-1,#1d1d1f);font-size:16px;font-family:inherit;outline:none}.dsa-m input:focus{border-color:var(--dsa-acc);box-shadow:0 0 0 3px rgba(0,113,227,.18)}",
+    ".dsa-sugs{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;padding-top:7px;border-top:.5px solid var(--dsa-line)}",
+    ".dsa-m input,.dsa-m select{width:100%;box-sizing:border-box;margin:6px 0;padding:9px 11px;border-radius:12px;border:1px solid var(--dsa-line);background:var(--bg-card,rgba(255,255,255,.85));color:var(--text-1,#1d1d1f);font-size:14px;font-family:inherit;outline:none}.dsa-m input{font-size:16px}.dsa-m input:focus,.dsa-m select:focus{border-color:var(--dsa-acc);box-shadow:0 0 0 3px rgba(0,113,227,.18)}",
     ".dsa-typing{display:inline-flex;gap:4px;vertical-align:middle;padding:2px 0}.dsa-typing i{width:6px;height:6px;border-radius:50%;background:var(--dsa-acc);animation:dsaDot 1.1s infinite ease-in-out}.dsa-typing i:nth-child(2){animation-delay:.15s}.dsa-typing i:nth-child(3){animation-delay:.3s}",
     "#dsa-chips{display:flex;gap:7px;flex-wrap:nowrap;overflow-x:auto;padding:4px 14px 10px;scrollbar-width:none;-webkit-overflow-scrolling:touch}#dsa-chips::-webkit-scrollbar{display:none}",
     "#dsa-chips button{flex:none;border:.5px solid var(--dsa-line);background:var(--dsa-card);color:var(--text-1,#1d1d1f);border-radius:999px;padding:7px 13px;font-size:12.5px;font-weight:550;cursor:pointer;white-space:nowrap;font-family:inherit;transition:background .15s,transform .1s}#dsa-chips button:hover{background:rgba(0,113,227,.1);color:var(--dsa-acc)}#dsa-chips button:active{transform:scale(.96)}",
@@ -2429,7 +3246,14 @@
       titleEl.textContent = ai.on ? 'Asistente IA' : 'Asistente';
     }
     function aiConsent() {
-      add('<b>Asistente con IA (Google Gemini en la nube)</b><br>La IA entiende tus preguntas con tus propias palabras y las traduce a consultas sobre tus datos. <b>Solo salen los datos relevantes a tu pregunta</b> (p. ej. la ficha de quien preguntas): nunca se envía el dataset completo ni datos ajenos a lo que preguntas. Necesitas una clave API <b>gratis</b> de <b>Google AI Studio</b> (Gemini): entra a <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, pulsa «Crear clave de API», cópiala y pégala aquí.<br><input id="dsa-key-in" type="password" placeholder="Pega tu clave API (AIza…)" autocomplete="off" style="width:100%;margin:8px 0;padding:8px;border:.5px solid var(--border-hi,#0000001a);border-radius:8px;background:var(--bg-2,#fff);color:var(--text-1,#111);font-size:13px"><button type="button" class="dsa-pick" data-act="ai-key">Guardar y activar</button> <button type="button" class="dsa-pick" data-act="ai-no">Ahora no</button>', 'dsa-b');
+      add('<b>Asistente con IA (Google Gemini en la nube)</b><br>La IA entiende preguntas complejas, recuerda el hilo de la conversación, analiza conflictos, redacta recordatorios y consulta varias secciones a la vez. <b>Solo salen los datos relevantes a tu pregunta</b> (nunca el dataset completo). Necesitas una clave API <b>gratis</b> de <b>Google AI Studio</b>: entra a <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, pulsa «Crear clave de API», cópiala y pégala aquí.<br><input id="dsa-key-in" type="password" placeholder="Pega tu clave API (AIza…)" autocomplete="off" style="width:100%;margin:8px 0;padding:8px;border:.5px solid var(--border-hi,#0000001a);border-radius:8px;background:var(--bg-2,#fff);color:var(--text-1,#111);font-size:13px"><button type="button" class="dsa-pick" data-act="ai-key">Guardar y activar</button> <button type="button" class="dsa-pick" data-act="ai-no">Ahora no</button>', 'dsa-b');
+    }
+    function modelSelectHtml() {
+      var list = aiModelCandidates();
+      if (!list.length) return '';
+      return '<div style="margin:6px 0"><label class="dsa-dim" style="font-size:11.5px;display:block">Modelo activo:</label><select id="dsa-model-sel" aria-label="Modelo de Gemini">' +
+        list.map(function (m) { return '<option value="' + esc(m) + '"' + (m === ai.model ? ' selected' : '') + '>' + esc(m) + '</option>'; }).join('') +
+        '</select></div>';
     }
     function aiPanel() {
       if (!aiSupported()) { add('Este navegador no soporta la IA en la nube. El asistente sigue funcionando sin ella.', 'dsa-b'); return; }
@@ -2438,7 +3262,13 @@
         else aiConsent();
         return;
       }
-      add('IA <b>activa</b> (Google Gemini en la nube, <b>' + esc(ai.model) + '</b>).<br><button type="button" class="dsa-pick" data-act="ai-off">Desactivar</button> <button type="button" class="dsa-pick" data-act="ai-del">Borrar clave</button>', 'dsa-b');
+      var box = add('IA <b>activa</b> (Google Gemini en la nube · <b>' + esc(ai.model) + '</b>).' + modelSelectHtml() +
+        '<button type="button" class="dsa-pick" data-act="ai-refresh">Actualizar modelos</button> <button type="button" class="dsa-pick" data-act="ai-off">Desactivar</button> <button type="button" class="dsa-pick" data-act="ai-del">Borrar clave</button>', 'dsa-b');
+      var sel = box.querySelector('#dsa-model-sel');
+      if (sel) sel.addEventListener('change', function () {
+        var m = sel.value;
+        if (m) { aiModelSave(m); aiBtnState(); add('Modelo cambiado a <b>' + esc(m) + '</b>.', 'dsa-b'); }
+      });
     }
     async function aiActivate() {
       var inp = p.querySelector('#dsa-key-in'), k = inp ? String(inp.value || '').trim() : '';
@@ -2464,10 +3294,19 @@
         if (!okModel) throw lastErr || new Error('Sin modelos disponibles para esta clave');
         aiKeySave(k); aiModelSave(okModel); ai.on = true; aiSave(); aiBtnState();
         if (inp) inp.value = '';
-        m.innerHTML = '✅ IA lista (Google Gemini · ' + esc(okModel) + '). A partir de ahora la IA es quien entiende tus preguntas con tus propias palabras.';
+        m.innerHTML = '✅ IA lista (Google Gemini · <b>' + esc(okModel) + '</b>). Ahora recuerda el hilo de la conversación, combina herramientas locales, detecta conflictos, recomienda con calificaciones y redacta recordatorios.';
       } catch (e) {
         ai.key = prevKey; ai.model = prevModel; aiBtnState();
         m.innerHTML = 'No pude validar la clave: ' + esc(String((e && e.message) || e).slice(0, 160)) + '.<br>Revisa que sea una clave de Google AI Studio (empieza por «AIza») e inténtalo otra vez.';
+      }
+    }
+    async function aiRefreshModels() {
+      var m = add('Consultando modelos disponibles en Gemini…', 'dsa-b');
+      try {
+        var list = await aiListModels();
+        m.innerHTML = 'Modelos disponibles (' + list.length + '): <b>' + esc(list.slice(0, 8).join(', ')) + '</b>. Pulsa <b>IA</b> para elegir otro.';
+      } catch (e) {
+        m.innerHTML = 'No pude actualizar la lista de modelos: ' + esc(String((e && e.message) || e).slice(0, 120));
       }
     }
     function aiDelete() {
@@ -2479,28 +3318,36 @@
     function ask(text) {
       text = String(text || '').trim(); if (!text) return;
       add(esc(text), 'dsa-u');
-      var sn = snapshot(), ans, wasPending = pending !== null;
+      var sn = snapshot(), ans, wasPending = pending !== null, myEpoch = convEpoch;
       try { ans = responder(text); } catch (e) { console.warn('Asistente:', e); ans = 'Ocurrió un error al procesar la pregunta.'; }
-      // La IA es quien atiende: cada pregunta pasa por ella. Solo se salta cuando no hay nada que
-      // interpretar: saludos/OK, una elección de nombre (pending) o exportar un PDF (ya se generó).
+      // La IA es quien atiende: cada pregunta pasa por ella (salvo charla, elección de homónimo o PDF directo).
       var accion = /\bpdf\b|exportar|descargar|imprimir/.test(clean(text));
       if (ai.on && aiSupported() && !wasPending && pending === null && !CHARLA.test(clean(text)) && !accion) {
         restore(sn);
         var pm = add('<span class="dsa-typing"><i></i><i></i><i></i></span> <span class="dsa-dim">Pensando…</span>', 'dsa-b');
-        aiAnswer(text, ans).then(function (html) { pm.innerHTML = html; msgs.scrollTop = msgs.scrollHeight; });
+        aiAnswer(text, ans).then(function (html) {
+          if (myEpoch !== convEpoch) return;
+          pm.innerHTML = html; msgs.scrollTop = msgs.scrollHeight;
+        }).catch(function (err) {
+          if (myEpoch !== convEpoch) return;
+          pm.innerHTML = ans + '<br><span class="dsa-dim">La IA no respondió (' + esc(String((err && err.message) || err).slice(0, 80)) + ').</span>';
+          msgs.scrollTop = msgs.scrollHeight;
+        });
         return;
       }
+      if (!CHARLA.test(clean(text))) pushHistory(text, ans);
       add(ans, 'dsa-b');
     }
     msgs.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('.dsa-pick') : null;
-      if (!b) return;
+      if (!b || b.tagName === 'A') return;
       var dq = b.getAttribute('data-q');
       if (dq) { ask(dq); return; }
       var act = b.getAttribute('data-act');
       if (act) {
         if (act === 'ai-key') aiActivate();
         else if (act === 'ai-key2') { ai.on = true; aiSave(); aiBtnState(); add('IA reactivada.', 'dsa-b'); }
+        else if (act === 'ai-refresh') aiRefreshModels();
         else if (act === 'ai-off') { ai.on = false; aiSave(); aiBtnState(); add('IA desactivada. Tu clave sigue guardada; puedes reactivarla con el botón <b>IA</b>.', 'dsa-b'); }
         else if (act === 'ai-del') aiDelete();
         else { ai.on = false; aiSave(); aiBtnState(); add('De acuerdo, el asistente sigue con el motor normal. Puedes activar la IA cuando quieras con el botón <b>IA</b>.', 'dsa-b'); }
@@ -2508,6 +3355,7 @@
       }
       var r = elegir(+b.getAttribute('data-set'), +b.getAttribute('data-i'));
       if (!r) return;
+      pushHistory(r.label, r.html);
       add(esc(r.label), 'dsa-u'); add(r.html, 'dsa-b');
     });
     CHIPS.forEach(function (c) {
@@ -2522,7 +3370,7 @@
     fab.addEventListener('click', function () { toggle(); });
     p.querySelector('#dsa-close').addEventListener('click', function () { toggle(false); });
     aiBtn.addEventListener('click', aiPanel);
-    p.querySelector('#dsa-clear').addEventListener('click', function () { msgs.innerHTML = ''; greet(); });
+    p.querySelector('#dsa-clear').addEventListener('click', function () { clearHistory(); msgs.innerHTML = ''; greet(); });
     var sendBtn = p.querySelector('#dsa-send');
     function syncSend() { sendBtn.classList.toggle('dsa-empty', !input.value.trim()); }
     input.addEventListener('input', syncSend);
