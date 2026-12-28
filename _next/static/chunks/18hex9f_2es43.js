@@ -461,7 +461,7 @@ transition:background 0.15s;" onmouseover="this.style.background='#e5e7eb'" onmo
                 </span>
             </td>
             <td><span class="badge badge-warn">${escHtml(e.fecha)}</span> <small>${escHtml(e.hora)}</small></td>
-            <td><b>#${escHtml(e.temaNum)}</b> <div style="font-size:11px;color:var(--text-2);">${escHtml(themesMap[e.temaNum]||"")}</div></td>
+            <td><b>#${escHtml(e.temaNum)}</b>${cantBadge(globalSpeakers.find(t=>normalizeStr(t.nombre)===normalizeStr(e.nombre)&&normalizeStr(t.congregacion)===normalizeStr(e.origen)),e.temaNum)} <div style="font-size:11px;color:var(--text-2);">${escHtml(themesMap[e.temaNum]||"")}</div></td>
             <td class="col-acciones" style="text-align:center;">
                 ${normalizeStr(e.destino)===normalizeStr(matrizCong)?`<button onclick="confirmarEliminarAsignacion(${t})" title="Eliminar asignaci\xf3n" style="background:var(--danger-dim);border:1px solid var(--danger);color:var(--danger);width:28px;height:28px;border-radius:var(--radius-sm);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-2 14H7L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg>
