@@ -415,17 +415,25 @@
       '&details=' + encodeURIComponent(ev.description);
   }
 
+  // iPhone / iPad (el iPad moderno se identifica como Mac, pero tiene pantalla táctil)
+  function isIOS() {
+    var n = W.navigator || {};
+    return /iPad|iPhone|iPod/.test(n.userAgent || '') || (/Macintosh/.test(n.userAgent || '') && n.maxTouchPoints > 1);
+  }
+
   function downloadIcs(icsContent, filename) {
     if (!D) return false;
     var blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
     var url = URL.createObjectURL(blob);
     var a = D.createElement('a');
     a.href = url;
-    a.download = filename;
+    // En iOS, sin el atributo download Safari abre la vista de Calendario en vez de solo guardar el archivo
+    if (!isIOS()) a.download = filename;
     D.body.appendChild(a);
     a.click();
     D.body.removeChild(a);
-    setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 1500);
+    // En iOS se conserva más tiempo para que Calendario alcance a leerlo
+    setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, isIOS() ? 60000 : 1500);
     return true;
   }
 
@@ -691,9 +699,10 @@
     var dlBtn = D.getElementById('scal-dl-ics');
     var dlSep = D.getElementById('scal-dl-both-sep');
     dlBtn.disabled = !state.matriz || !activeList.length;
-    dlBtn.textContent = '📅 Descargar .ics (' + activeList.length + ')';
+    dlBtn.textContent = (isIOS() ? '📅 Añadir al Calendario (' : '📅 Descargar .ics (') + activeList.length + ')';
     dlSep.disabled = !state.matriz || (!listH.length && !listD.length);
-    dlSep.style.display = (listH.length && listD.length) ? 'inline-flex' : 'none';
+    // iOS solo puede abrir un archivo a la vez
+    dlSep.style.display = (!isIOS() && listH.length && listD.length) ? 'inline-flex' : 'none';
     D.getElementById('scal-ft-note').textContent = state.matriz
       ? (listH.length + ' hacia · ' + listD.length + ' desde ' + state.matriz)
       : 'Sin congregación matriz seleccionada';
