@@ -176,6 +176,7 @@
     opts = opts || {};
     var matriz = String(opts.matriz || getMatriz() || '').trim();
     var mk = norm(matriz);
+    var speaker = String(opts.speaker || '');
     if (!mk) return [];
     var dir = opts.direction || 'ambas'; // 'hacia' | 'desde' | 'ambas'
     var includeInternal = !!opts.includeInternal;
@@ -187,6 +188,8 @@
 
     var list = getAssignmentsList().filter(function (a) {
       var ok = norm(a.origen), dk = norm(a.destino);
+      // Modo individual: un discursante dentro de la matriz y dirección elegidas
+      if (speaker && speakerKey(a.nombre, a.origen) !== speaker) return false;
       var isHacia = dk === mk && (includeInternal || ok !== mk);
       var isDesde = ok === mk && (includeInternal || dk !== mk);
       if (dir === 'hacia' && !isHacia) return false;
@@ -211,6 +214,22 @@
       return a._parsedDate - b._parsedDate || String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es');
     });
     return list;
+  }
+
+  function speakerKey(nombre, origen) {
+    return norm(nombre) + '|' + norm(origen);
+  }
+
+  function speakerList(matriz, direction, includeInternal) {
+    var map = {};
+    filterAssignments({ matriz: matriz, direction: direction, includeInternal: includeInternal, onlyUpcoming: false }).forEach(function (a) {
+      if (!norm(a.nombre)) return;
+      var k = speakerKey(a.nombre, a.origen);
+      if (!map[k]) map[k] = { key: k, nombre: String(a.nombre).trim(), origen: String(a.origen || '').trim() };
+    });
+    return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) {
+      return a.nombre.localeCompare(b.nombre, 'es') || a.origen.localeCompare(b.origen, 'es');
+    });
   }
 
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
@@ -283,7 +302,7 @@
       ? 'Discurso local en ' + matriz
       : isHacia
         ? 'Visita hacia ' + matriz
-        : 'Salida desde ' + matriz;
+        : 'Salida desde ' + (isDesde ? matriz : a.origen);
 
     var sp = speakerInfo(a.nombre, a.origen);
     var destContact = contactInfo(a.destino);
@@ -369,7 +388,7 @@
       lines.push('SUMMARY:' + icsEsc(ev.summary));
       lines.push('LOCATION:' + icsEsc(ev.location));
       lines.push('DESCRIPTION:' + icsEsc(ev.description));
-      lines.push('CATEGORIES:' + icsEsc(ev.isHacia && !ev.isDesde ? 'Hacia Matriz' : 'Desde Matriz'));
+      lines.push('CATEGORIES:' + icsEsc(ev.isHacia && !ev.isDesde ? 'Hacia Matriz' : ev.isDesde ? 'Desde Matriz' : 'Salida'));
       if (alarmMin > 0) {
         lines.push('BEGIN:VALARM');
         lines.push('ACTION:DISPLAY');
@@ -417,6 +436,7 @@
   function exportToCalendar(opts) {
     opts = opts || {};
     var matriz = String(opts.matriz || getMatriz() || '').trim();
+    var speaker = String(opts.speaker || '');
     if (!matriz) {
       toast('⚠️ Selecciona primero la congregación matriz.', 'error');
       return { ok: false, count: 0 };
@@ -433,6 +453,10 @@
       : dir === 'desde'
         ? 'DiscursApp · Desde ' + matriz
         : 'DiscursApp · Salidas ' + matriz;
+    if (speaker) {
+      dirTag = safeFileSlug(list[0].nombre) + '_' + dirTag;
+      calName = 'DiscursApp · Salidas de ' + list[0].nombre;
+    }
     var ics = buildIcs(list, Object.assign({}, opts, { matriz: matriz, calName: calName }));
     var filename = 'Calendario_' + dirTag + '_' + new Date().toISOString().slice(0, 10) + '.ics';
     downloadIcs(ics, filename);
@@ -488,6 +512,7 @@
     onlyUpcoming: true,
     includeInternal: false,
     useTableSearch: true,
+    speaker: '',
     durationMin: 60,
     alarmMin: 1440
   };
@@ -511,17 +536,21 @@
           '<button type="button" class="scal-x" id="scal-close" aria-label="Cerrar">✕</button>' +
         '</div>' +
         '<div class="scal-bd">' +
-          '<div class="scal-fld">' +
+          '<div class="scal-fld" id="scal-matriz-wrap">' +
             '<label for="scal-matriz">Congregación matriz</label>' +
             '<select id="scal-matriz"></select>' +
           '</div>' +
-          '<div class="scal-fld">' +
+          '<div class="scal-fld" id="scal-dir-wrap">' +
             '<label>¿Qué salidas deseas exportar?</label>' +
             '<div class="scal-seg" id="scal-dir-seg">' +
               '<button type="button" data-dir="hacia"><strong>📥 Hacia la matriz</strong><span id="scal-cnt-hacia">0 salidas</span></button>' +
               '<button type="button" data-dir="desde"><strong>📤 Desde la matriz</strong><span id="scal-cnt-desde">0 salidas</span></button>' +
               '<button type="button" data-dir="ambas" class="active"><strong>🔄 Ambas direcciones</strong><span id="scal-cnt-ambas">0 salidas</span></button>' +
             '</div>' +
+          '</div>' +
+          '<div class="scal-fld">' +
+            '<label for="scal-speaker">Discursante</label>' +
+            '<select id="scal-speaker"></select>' +
           '</div>' +
           '<div class="scal-row">' +
             '<div class="scal-fld"><label for="scal-month">Mes</label><select id="scal-month"><option value="TODOS">— Todos los meses —</option>' +
@@ -532,7 +561,7 @@
           '</div>' +
           '<div class="scal-checks">' +
             '<label><input type="checkbox" id="scal-upcoming" checked> Solo próximos (desde hoy)</label>' +
-            '<label><input type="checkbox" id="scal-internal"> Incluir discursos internos</label>' +
+            '<label id="scal-internal-wrap"><input type="checkbox" id="scal-internal"> Incluir discursos internos</label>' +
             '<label id="scal-search-wrap" style="display:none"><input type="checkbox" id="scal-usesearch" checked> Aplicar búsqueda: <b id="scal-search-txt"></b></label>' +
           '</div>' +
           '<div class="scal-prev-hd"><span id="scal-prev-title">Vista previa</span><span style="font-size:11.5px;color:var(--text-3,#6b7280)">Compatible con Google, Apple y Outlook</span></div>' +
@@ -559,6 +588,7 @@
       state.direction = btn.getAttribute('data-dir');
       refreshModal();
     });
+    D.getElementById('scal-speaker').addEventListener('change', function (e) { state.speaker = e.target.value; refreshModal(); });
     D.getElementById('scal-matriz').addEventListener('change', function (e) { state.matriz = e.target.value; refreshModal(); });
     D.getElementById('scal-month').addEventListener('change', function (e) { state.month = e.target.value; refreshModal(); });
     D.getElementById('scal-dur').addEventListener('change', function (e) { state.durationMin = parseInt(e.target.value, 10) || 60; refreshModal(); });
@@ -594,10 +624,20 @@
       month: state.month,
       onlyUpcoming: state.onlyUpcoming,
       includeInternal: state.includeInternal,
-      search: state.useTableSearch ? currentSearchTerm() : '',
+      speaker: state.speaker,
+      search: !state.speaker && state.useTableSearch ? currentSearchTerm() : '',
       durationMin: state.durationMin,
       alarmMin: state.alarmMin
     };
+  }
+
+  function fillSpeakers() {
+    var speakers = speakerList(state.matriz, state.direction, state.includeInternal);
+    if (!speakers.some(function (s) { return s.key === state.speaker; })) state.speaker = '';
+    D.getElementById('scal-speaker').innerHTML = '<option value="">— Todos (colectivo) —</option>' +
+      speakers.map(function (s) {
+        return '<option value="' + esc(s.key) + '"' + (s.key === state.speaker ? ' selected' : '') + '>' + esc(s.nombre + (s.origen ? ' (' + s.origen + ')' : '')) + '</option>';
+      }).join('');
   }
 
   function refreshModal() {
@@ -605,6 +645,7 @@
     var buttons = D.querySelectorAll('#scal-dir-seg button[data-dir]');
     buttons.forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-dir') === state.direction); });
 
+    fillSpeakers();
     var optH = currentOpts('hacia'), optD = currentOpts('desde'), optA = currentOpts('ambas');
     var listH = filterAssignments(optH);
     var listD = filterAssignments(optD);
@@ -614,9 +655,18 @@
     D.getElementById('scal-cnt-desde').textContent = listD.length + ' salida' + (listD.length === 1 ? '' : 's');
     D.getElementById('scal-cnt-ambas').textContent = listA.length + ' salida' + (listA.length === 1 ? '' : 's');
 
+    var solo = !!state.speaker;
+    D.getElementById('scal-search-wrap').style.display = !solo && currentSearchTerm() ? 'inline-flex' : 'none';
+
     var activeList = state.direction === 'hacia' ? listH : state.direction === 'desde' ? listD : listA;
     var dirTxt = state.direction === 'hacia' ? ('Hacia ' + state.matriz) : state.direction === 'desde' ? ('Desde ' + state.matriz) : ('Hacia y desde ' + state.matriz);
     D.getElementById('scal-prev-title').textContent = (state.matriz ? dirTxt + ': ' : '') + activeList.length + ' evento' + (activeList.length === 1 ? '' : 's');
+
+    if (solo) {
+      var sel = D.getElementById('scal-speaker');
+      var nombreSel = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].textContent : '';
+      D.getElementById('scal-prev-title').textContent = nombreSel + ': ' + activeList.length + ' evento' + (activeList.length === 1 ? '' : 's');
+    }
 
     var listEl = D.getElementById('scal-list');
     if (!state.matriz) {
@@ -627,7 +677,7 @@
       listEl.innerHTML = activeList.map(function (a) {
         var meta = buildEventMeta(a, state.matriz, state.durationMin);
         var gUrl = googleCalendarUrl(a, state.matriz, state.durationMin);
-        var tag = meta.isHacia && !meta.isDesde ? '📥 Hacia matriz' : meta.isDesde && !meta.isHacia ? '📤 Desde matriz' : '🏠 Interna';
+        var tag = meta.isHacia && !meta.isDesde ? '📥 Hacia matriz' : meta.isDesde && !meta.isHacia ? '📤 Desde matriz' : meta.isHacia && meta.isDesde ? '🏠 Interna' : '📤 Salida';
         return '<div class="scal-item">' +
           '<div class="scal-item-main">' +
             '<div class="scal-item-top">' + esc(fmtShortDate(a._parsedDate)) + ' · ' + esc(meta.timeLabel) + ' — ' + esc(a.nombre) + '</div>' +
